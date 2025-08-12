@@ -1,8 +1,8 @@
 use crate::error::{DSError, ValidationWarning};
 use crate::types::{FieldKey, FourCC, Record, Value};
 use miette::NamedSource;
-use nom::IResult;
 use nom::bytes::complete::take;
+use nom::error::Error as NomError;
 use nom::number::complete::{be_u8, be_u32, be_u64};
 use std::collections::BTreeMap;
 
@@ -24,7 +24,7 @@ struct Ctx<'a> {
     // complete file content
     file: &'a [u8],
     // source for diagnostics
-    src: NamedSource<S>,
+    src: NamedSource<String>,
     // collected warnings
     warnings: Vec<ValidationWarning>,
     // strict mode for promoting warnings to errors
@@ -45,7 +45,7 @@ pub fn parse_dsstore_with_strict(input: &[u8], strict: bool) -> Result<DSStore, 
     if input.len() < 36 {
         return Err(DSError::TooShort);
     }
-    let src = NamedSource::new("DS_Store", String::from_utf8_lossy(input));
+    let src = NamedSource::new("DS_Store", String::from_utf8_lossy(input).into());
     let mut ctx = Ctx {
         file: input,
         src,
@@ -76,9 +76,9 @@ pub fn parse_dsstore_with_strict(input: &[u8], strict: bool) -> Result<DSStore, 
 fn parse_header(ctx: &mut Ctx<'_>) -> Result<Header, DSError> {
     // Alignment (4) and magic (4)
     let mut slice = ctx.file;
-    let (rest, align) = be_u32(slice).map_err(|_| DSError::eof())?;
+    let (rest, align) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
     let align_off = 0usize;
-    let (rest, magic) = be_u32(rest).map_err(|_| DSError::eof())?;
+    let (rest, magic) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
     let magic_off = 4usize;
 
     if align != 0x0000_0001 {
@@ -107,11 +107,11 @@ fn parse_header(ctx: &mut Ctx<'_>) -> Result<Header, DSError> {
     }
 
     // allocator offset & size & repeated offset
-    let (rest, alloc_rel) = be_u32(rest).map_err(|_| DSError::eof())?;
-    let (rest, alloc_len) = be_u32(rest).map_err(|_| DSError::eof())?;
-    let (rest, alloc_rel2) = be_u32(rest).map_err(|_| DSError::eof())?;
+    let (rest, alloc_rel) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
+    let (rest, alloc_len) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
+    let (rest, alloc_rel2) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
     // skip 16 bytes unknown
-    let (rest, _) = take(16usize)(rest).map_err(|_| DSError::eof())?;
+    let (rest, _) = take::<_, _, NomError<_>>(16usize)(rest).map_err(|_| DSError::eof())?;
 
     if alloc_rel != alloc_rel2 {
         return Err(DSError::AllocatorOffsetMismatch {
@@ -137,9 +137,9 @@ fn parse_allocator(ctx: &mut Ctx<'_>, header: &Header) -> Result<Allocator, DSEr
         return Err(DSError::Eof);
     }
     let alloc_slice = &ctx.file[base..];
-    let (mut r, count) = be_u32(alloc_slice).map_err(|_| DSError::eof())?;
+    let (mut r, count) = be_u32::<_, NomError<_>>(alloc_slice).map_err(|_| DSError::eof())?;
     // second is expected zero
-    let (mut r, second) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (mut r, second) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     if second != 0 {
         ctx.warnings.push(ValidationWarning {
             offset: base + 4,
@@ -152,7 +152,7 @@ fn parse_allocator(ctx: &mut Ctx<'_>, header: &Header) -> Result<Allocator, DSEr
 
     let mut offsets = Vec::with_capacity(count as usize);
     for _ in 0..count {
-        let (rest, addr) = be_u32(r).map_err(|_| DSError::eof())?;
+        let (rest, addr) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
         r = rest;
         offsets.push(addr);
     }
@@ -163,14 +163,15 @@ fn parse_allocator(ctx: &mut Ctx<'_>, header: &Header) -> Result<Allocator, DSEr
         return Err(DSError::Eof);
     }
     let toc_slice = &ctx.file[toc_pos..];
-    let (mut r_toc, toc_count) = be_u32(toc_slice).map_err(|_| DSError::eof())?;
+    let (mut r_toc, toc_count) = be_u32::<_, NomError<_>>(toc_slice).map_err(|_| DSError::eof())?;
     let mut toc = BTreeMap::new();
     for _ in 0..toc_count {
-        let (rest, name_len) = be_u8(r_toc).map_err(|_| DSError::eof())?;
+        let (rest, name_len) = be_u8::<_, NomError<_>>(r_toc).map_err(|_| DSError::eof())?;
         r_toc = rest;
-        let (rest, name_bytes) = take(name_len as usize)(r_toc).map_err(|_| DSError::eof())?;
+        let (rest, name_bytes) =
+            take::<_, _, NomError<_>>(name_len as usize)(r_toc).map_err(|_| DSError::eof())?;
         r_toc = rest;
-        let (rest, block_id) = be_u32(r_toc).map_err(|_| DSError::eof())?;
+        let (rest, block_id) = be_u32::<_, NomError<_>>(r_toc).map_err(|_| DSError::eof())?;
         r_toc = rest;
         let name = String::from_utf8_lossy(name_bytes).to_string();
         toc.insert(name, block_id);
@@ -179,11 +180,11 @@ fn parse_allocator(ctx: &mut Ctx<'_>, header: &Header) -> Result<Allocator, DSEr
     // Freelist follows ToC region
     let mut freelist = Vec::with_capacity(32);
     for i in 0..32usize {
-        let (rest, len) = be_u32(r_toc).map_err(|_| DSError::eof())?;
+        let (rest, len) = be_u32::<_, NomError<_>>(r_toc).map_err(|_| DSError::eof())?;
         r_toc = rest;
         let mut bucket = Vec::with_capacity(len as usize);
         for _ in 0..len {
-            let (rest, off) = be_u32(r_toc).map_err(|_| DSError::eof())?;
+            let (rest, off) = be_u32::<_, NomError<_>>(r_toc).map_err(|_| DSError::eof())?;
             r_toc = rest;
             bucket.push(off);
         }
@@ -230,14 +231,14 @@ fn parse_btree_master(
     out: &mut Vec<Record>,
 ) -> Result<(), DSError> {
     let slice = compute_block_slice(ctx, alloc, master_id)?;
-    let (mut r, root_id) = be_u32(slice).map_err(|_| DSError::eof())?;
-    let (r2, _height) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (mut r, root_id) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
+    let (r2, _height) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     r = r2;
-    let (r2, _num_records) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (r2, _num_records) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     r = r2;
-    let (r2, _num_nodes) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (r2, _num_nodes) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     r = r2;
-    let (r2, page_size) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (r2, page_size) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     r = r2;
 
     if page_size != 0x0000_1000 {
@@ -269,13 +270,13 @@ fn parse_btree_node(
     out: &mut Vec<Record>,
 ) -> Result<(), DSError> {
     let slice = compute_block_slice(ctx, alloc, node_id)?;
-    let (mut r, next_id) = be_u32(slice).map_err(|_| DSError::eof())?;
-    let (mut r, count) = be_u32(r).map_err(|_| DSError::eof())?;
+    let (mut r, next_id) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
+    let (mut r, count) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
 
     if next_id != 0 {
         // internal node with children
         for _ in 0..count {
-            let (rest, child_id) = be_u32(r).map_err(|_| DSError::eof())?;
+            let (rest, child_id) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
             r = rest;
             // recurse into child
             parse_btree_node(ctx, alloc, child_id, out)?;
@@ -298,12 +299,13 @@ fn parse_btree_node(
 }
 
 fn parse_record<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Record), DSError> {
-    let (r, name_len_chars) = be_u32(input).map_err(|_| DSError::eof())?;
+    let (r, name_len_chars) = be_u32::<_, NomError<_>>(input).map_err(|_| DSError::eof())?;
     let name_bytes_len = name_len_chars as usize * 2;
-    let (r, name_bytes) = take(name_bytes_len)(r).map_err(|_| DSError::eof())?;
+    let (r, name_bytes) =
+        take::<_, _, NomError<_>>(name_bytes_len)(r).map_err(|_| DSError::eof())?;
     let name = decode_utf16be(ctx, name_bytes)?;
 
-    let (r, field_cc_bytes) = take(4usize)(r).map_err(|_| DSError::eof())?;
+    let (r, field_cc_bytes) = take::<_, _, NomError<_>>(4usize)(r).map_err(|_| DSError::eof())?;
     let field_cc = {
         let mut a = [0u8; 4];
         a.copy_from_slice(field_cc_bytes);
@@ -316,7 +318,8 @@ fn parse_record<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Record)
 }
 
 fn parse_value<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Value, FourCC), DSError> {
-    let (mut r, type_cc_bytes) = take(4usize)(input).map_err(|_| DSError::eof())?;
+    let (mut r, type_cc_bytes) =
+        take::<_, _, NomError<_>>(4usize)(input).map_err(|_| DSError::eof())?;
     let type_cc = {
         let mut a = [0u8; 4];
         a.copy_from_slice(type_cc_bytes);
@@ -326,12 +329,12 @@ fn parse_value<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Value, F
 
     let val = match tag.as_str() {
         "bool" => {
-            let (rest, b) = be_u8(r).map_err(|_| DSError::eof())?;
+            let (rest, b) = be_u8::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
             r = rest;
             Value::Bool((b & 0x01) != 0)
         }
         "shor" | "long" => {
-            let (rest, v) = be_u32(r).map_err(|_| DSError::eof())?;
+            let (rest, v) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
             r = rest;
             if tag == "shor" {
                 Value::Shor(v)
@@ -340,7 +343,7 @@ fn parse_value<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Value, F
             }
         }
         "comp" | "dutc" => {
-            let (rest, v) = be_u64(r).map_err(|_| DSError::eof())?;
+            let (rest, v) = be_u64::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
             r = rest;
             if tag == "comp" {
                 Value::Comp(v)
@@ -349,7 +352,8 @@ fn parse_value<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Value, F
             }
         }
         "type" => {
-            let (rest, vbytes) = take(4usize)(r).map_err(|_| DSError::eof())?;
+            let (rest, vbytes) =
+                take::<_, _, NomError<_>>(4usize)(r).map_err(|_| DSError::eof())?;
             r = rest;
             let mut a = [0u8; 4];
             a.copy_from_slice(vbytes);
@@ -357,14 +361,16 @@ fn parse_value<'a>(ctx: &Ctx<'a>, input: &'a [u8]) -> Result<(&'a [u8], Value, F
             Value::Type(cc)
         }
         "blob" => {
-            let (rest, len) = be_u32(r).map_err(|_| DSError::eof())?;
-            let (rest, bytes) = take(len as usize)(rest).map_err(|_| DSError::eof())?;
+            let (rest, len) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
+            let (rest, bytes) =
+                take::<_, _, NomError<_>>(len as usize)(rest).map_err(|_| DSError::eof())?;
             r = rest;
             Value::Blob(bytes.to_vec())
         }
         "ustr" => {
-            let (rest, len_chars) = be_u32(r).map_err(|_| DSError::eof())?;
-            let (rest, bytes) = take(len_chars as usize * 2)(rest).map_err(|_| DSError::eof())?;
+            let (rest, len_chars) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
+            let (rest, bytes) = take::<_, _, NomError<_>>(len_chars as usize * 2)(rest)
+                .map_err(|_| DSError::eof())?;
             r = rest;
             let s = decode_utf16be(ctx, bytes)?;
             Value::Ustr(s)

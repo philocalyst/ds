@@ -24,6 +24,7 @@ impl fmt::Display for FourCC {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(non_camel_case_types)]
 pub enum FieldKey {
     Bkgd,
     Grp0,
