@@ -32,6 +32,7 @@ struct Ctx<'a> {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DSStore {
     pub records: Vec<Record>,
     pub warnings: Vec<ValidationWarning>,
