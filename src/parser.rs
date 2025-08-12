@@ -3,7 +3,7 @@ use crate::types::{FieldKey, FourCC, Record, Value};
 use miette::NamedSource;
 use nom::bytes::complete::take;
 use nom::error::Error as NomError;
-use nom::number::complete::{be_u8, be_u32, be_u64};
+use nom::number::complete::{be_u32, be_u64, be_u8};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -112,7 +112,7 @@ fn parse_header(ctx: &mut Ctx<'_>) -> Result<Header, DSError> {
     let (rest, alloc_len) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
     let (rest, alloc_rel2) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
     // skip 16 bytes unknown
-    let (rest, _) = take::<_, _, NomError<_>>(16usize)(rest).map_err(|_| DSError::eof())?;
+    let (_rest, _) = take::<_, _, NomError<_>>(16usize)(rest).map_err(|_| DSError::eof())?;
 
     if alloc_rel != alloc_rel2 {
         return Err(DSError::AllocatorOffsetMismatch {
