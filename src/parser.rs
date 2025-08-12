@@ -76,7 +76,7 @@ pub fn parse_dsstore_with_strict(input: &[u8], strict: bool) -> Result<DSStore, 
 
 fn parse_header(ctx: &mut Ctx<'_>) -> Result<Header, DSError> {
     // Alignment (4) and magic (4)
-    let mut slice = ctx.file;
+    let slice = ctx.file;
     let (rest, align) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
     let align_off = 0usize;
     let (rest, magic) = be_u32::<_, NomError<_>>(rest).map_err(|_| DSError::eof())?;
@@ -93,7 +93,7 @@ fn parse_header(ctx: &mut Ctx<'_>) -> Result<Header, DSError> {
         } else {
             ctx.warnings.push(ValidationWarning {
                 offset: align_off,
-                message: format!("alignment int {:08x} unexpected", align),
+                message: format!("alignment int {align:08x} unexpected"),
                 suggestion: Some("File may not be a DS_Store, or created by old tool.".to_string()),
             });
         }
@@ -138,13 +138,13 @@ fn parse_allocator(ctx: &mut Ctx<'_>, header: &Header) -> Result<Allocator, DSEr
         return Err(DSError::Eof);
     }
     let alloc_slice = &ctx.file[base..];
-    let (mut r, count) = be_u32::<_, NomError<_>>(alloc_slice).map_err(|_| DSError::eof())?;
+    let (r, count) = be_u32::<_, NomError<_>>(alloc_slice).map_err(|_| DSError::eof())?;
     // second is expected zero
     let (mut r, second) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
     if second != 0 {
         ctx.warnings.push(ValidationWarning {
             offset: base + 4,
-            message: format!("second allocator header int {:08x} not zero", second),
+            message: format!("second allocator header int {second:08x} not zero"),
             suggestion: Some(
                 "Non-zero might indicate tool-generated or corrupted file.".to_string(),
             ),
@@ -247,7 +247,7 @@ fn parse_btree_master(
             offset: (slice.as_ptr() as usize).saturating_sub(ctx.file.as_ptr() as usize)
                 + (r.as_ptr() as usize).saturating_sub(slice.as_ptr() as usize)
                 - 4,
-            message: format!("unexpected B-tree master page size {:#x}", page_size),
+            message: format!("unexpected B-tree master page size {page_size:#x}"),
             suggestion: Some("Non-standard page size; tool-generated?".into()),
         };
         if ctx.strict {
@@ -271,7 +271,7 @@ fn parse_btree_node(
     out: &mut Vec<Record>,
 ) -> Result<(), DSError> {
     let slice = compute_block_slice(ctx, alloc, node_id)?;
-    let (mut r, next_id) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
+    let (r, next_id) = be_u32::<_, NomError<_>>(slice).map_err(|_| DSError::eof())?;
     let (mut r, count) = be_u32::<_, NomError<_>>(r).map_err(|_| DSError::eof())?;
 
     if next_id != 0 {

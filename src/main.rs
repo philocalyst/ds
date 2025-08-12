@@ -33,7 +33,7 @@ fn main() -> Result<()> {
                 w.message,
                 w.suggestion
                     .as_ref()
-                    .map(|s| format!(" (hint: {})", s))
+                    .map(|s| format!(" (hint: {s})"))
                     .unwrap_or_default()
             );
         }
@@ -75,7 +75,7 @@ fn format_field(field: &FieldKey, value: &Value) -> String {
         (FieldKey::Iloc, Value::Blob(b)) if b.len() >= 8 => {
             let x = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
             let y = u32::from_be_bytes([b[4], b[5], b[6], b[7]]);
-            format!("Icon location: x {} px, y {} px", x, y)
+            format!("Icon location: x {x} px, y {y} px")
         }
         _ => format!("{}: {}", format_field_key(field), render_value(value)),
     }
@@ -83,19 +83,19 @@ fn format_field(field: &FieldKey, value: &Value) -> String {
 
 fn format_field_key(field: &FieldKey) -> String {
     match field {
-        FieldKey::Unknown(cc) => format!("{} (unknown)", cc),
-        _ => format!("{:?}", field),
+        FieldKey::Unknown(cc) => format!("{cc} (unknown)"),
+        _ => format!("{field:?}"),
     }
 }
 
 fn render_value(v: &Value) -> String {
     match v {
         Value::Bool(b) => b.to_string(),
-        Value::Shor(n) => format!("short {}", n),
-        Value::Long(n) => format!("long {}", n),
-        Value::Comp(n) => format!("comp {}", n),
-        Value::Dutc(n) => format!("dutc {}", n),
-        Value::Type(cc) => format!("type {}", cc),
+        Value::Shor(n) => format!("short {n}"),
+        Value::Long(n) => format!("long {n}"),
+        Value::Comp(n) => format!("comp {n}"),
+        Value::Dutc(n) => format!("dutc {n}"),
+        Value::Type(cc) => format!("type {cc}"),
         Value::Blob(b) => format!("blob 0x{}", hex(b)),
         Value::Ustr(s) => s.clone(),
     }
@@ -105,7 +105,7 @@ fn hex(b: &[u8]) -> String {
     let mut s = String::with_capacity(b.len() * 2);
     for &x in b {
         use std::fmt::Write;
-        let _ = write!(s, "{:02x}", x);
+        let _ = write!(s, "{x:02x}");
     }
     s
 }

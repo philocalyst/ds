@@ -19,7 +19,7 @@ impl FourCC {
 impl fmt::Display for FourCC {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s: String = self.0.iter().map(|&b| b as char).collect();
-        write!(f, "{}", s)
+        write!(f, "{s}")
     }
 }
 
