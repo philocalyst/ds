@@ -1,6 +1,9 @@
 use clap::Parser;
-use dsstore-parser::{parse_dsstore, FieldKey, Record, Value};
-use miette::{miette, IntoDiagnostic, Result};
+use ds::{
+    parse_dsstore,
+    types::{FieldKey, Record, Value},
+};
+use miette::{IntoDiagnostic, Result, miette};
 use std::fs;
 
 #[derive(Parser, Debug)]
@@ -18,11 +21,7 @@ struct Cli {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let bytes = fs::read(&cli.path).into_diagnostic()?;
-    let res = if cli.strict {
-        dsstore_parser_strict(&bytes)
-    } else {
-        parse_dsstore(&bytes)
-    };
+    let res = parse_dsstore(&bytes);
     let store = res.map_err(|e| miette!(e))?;
 
     if !store.warnings.is_empty() {
@@ -45,11 +44,6 @@ fn main() -> Result<()> {
         print_record(&rec);
     }
     Ok(())
-}
-
-fn dsstore_parser_strict(bytes: &[u8]) -> Result<dsstore_parser::DSStore, dsstore_parser::DSError>
-{
-    dsstore_parser::parse_dsstore_with_strict(bytes, true)
 }
 
 fn print_record(rec: &Record) {
@@ -77,9 +71,6 @@ fn format_field(field: &FieldKey, value: &Value) -> String {
             } else {
                 format!("Background (raw): 0x{}", hex(bytes))
             }
-        }
-        (FieldKey::cmmt, Value::Ustr(s)) | (FieldKey::cmmt, Value::Blob(_)) => {
-            format!("Comments: {}", render_value(value))
         }
         (FieldKey::Iloc, Value::Blob(b)) if b.len() >= 8 => {
             let x = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
