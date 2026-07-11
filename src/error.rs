@@ -44,8 +44,4 @@ pub enum DSError {
     Binrw { context: String },
 }
 
-impl DSError {
-    pub fn eof() -> Self {
-        DSError::Eof
-    }
-}
+

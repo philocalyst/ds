@@ -261,11 +261,11 @@ mod tests {
     #[test]
     fn round_trips_every_value_type() {
         let records = vec![
-            record("a", FieldKey::Unknown(FourCC(*b"test")), Value::Bool(true)),
+            record("a", FieldKey::Unknown(FourCC::from_array(*b"test")), Value::Bool(true)),
             record("b", FieldKey::cmmt, Value::Ustr("héllo".into())),
             record("c", FieldKey::modD, Value::Dutc(123_456_789)),
             record("d", FieldKey::phyS, Value::Comp(42)),
-            record("e", FieldKey::vstl, Value::Type(FourCC(*b"icnv"))),
+            record("e", FieldKey::vstl, Value::Type(FourCC::from_array(*b"icnv"))),
             record("f", FieldKey::extn, Value::Shor(7)),
         ];
         let parsed = parse_dsstore(&write_dsstore(&records).unwrap()).unwrap();
@@ -284,7 +284,7 @@ mod tests {
     fn writes_expected_header_shape() {
         let written = write_dsstore(&sample_records()).unwrap();
         assert_eq!(&written[0..4], &DsStoreHeader::ALIGNMENT.to_be_bytes());
-        assert_eq!(&written[4..8], DsStoreHeader::MAGIC.as_bytes());
+        assert_eq!(&written[4..8], DsStoreHeader::MAGIC.bytes().as_slice());
         assert_eq!(&written[20..36], &DsStoreHeader::PADDING);
     }
 }

@@ -5,10 +5,7 @@ use std::{error::Error, fmt};
 #[brw(big)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct FourCC(
-    #[br(try_map = |bytes: [u8; 4]| FourCC::from_bytes(bytes).map(|_| bytes))]
-    pub [u8; 4],
-);
+pub struct FourCC(pub u8, pub u8, pub u8, pub u8);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FourCcError {
@@ -24,28 +21,20 @@ impl fmt::Display for FourCcError {
 impl Error for FourCcError {}
 
 impl FourCC {
-    pub const fn from_ascii_unchecked(bytes: [u8; 4]) -> Self {
-        FourCC(bytes)
+    pub const fn from_array(bytes: [u8; 4]) -> Self {
+        FourCC(bytes[0], bytes[1], bytes[2], bytes[3])
     }
 
     pub fn from_bytes(bytes: [u8; 4]) -> Result<Self, FourCcError> {
         if bytes.is_ascii() {
-            Ok(FourCC(bytes))
+            Ok(FourCC::from_array(bytes))
         } else {
             Err(FourCcError { bytes })
         }
     }
 
     pub const fn bytes(self) -> [u8; 4] {
-        self.0
-    }
-
-    pub const fn as_bytes(&self) -> &[u8; 4] {
-        &self.0
-    }
-
-    pub fn as_str_lossy(&self) -> String {
-        self.to_string()
+        [self.0, self.1, self.2, self.3]
     }
 }
 
@@ -59,7 +48,8 @@ impl TryFrom<[u8; 4]> for FourCC {
 
 impl fmt::Display for FourCC {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 {
+        let bytes = [self.0, self.1, self.2, self.3];
+        for byte in bytes {
             match byte {
                 b' '..=b'~' => write!(f, "{}", byte as char)?,
                 _ => write!(f, "\\x{byte:02x}")?,
@@ -69,34 +59,55 @@ impl fmt::Display for FourCC {
     }
 }
 
-const fn same_fourcc(left: [u8; 4], right: [u8; 4]) -> bool {
-    left[0] == right[0] && left[1] == right[1] && left[2] == right[2] && left[3] == right[3]
-}
+macro_rules! fourcc_enum {
+    (pub enum $name:ident {
+        $($variant:ident = $bytes:literal),+ $(,)?
+    }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+        pub enum $name {
+            $($variant,)+
+        }
 
-macro_rules! field_key_enum {
-    ($($variant:ident = $bytes:literal),+ $(,)?) => {
+        impl $name {
+            #[cfg(test)]
+            const ALL: &'static [Self] = &[$(Self::$variant,)+];
+
+            pub const fn from_fourcc(code: FourCC) -> Option<Self> {
+                $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Some(Self::$variant); })+
+                None
+            }
+
+            pub const fn fourcc(self) -> FourCC {
+                match self {
+                    $(Self::$variant => FourCC::from_array(*$bytes),)+
+                }
+            }
+        }
+    };
+    (pub enum $name:ident with_unknown {
+        $($variant:ident = $bytes:literal),+ $(,)?
+    }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
         #[allow(non_camel_case_types)]
-        pub enum FieldKey {
+        pub enum $name {
             $($variant,)+
             Unknown(FourCC),
         }
 
-        impl FieldKey {
+        impl $name {
             #[cfg(test)]
             const KNOWN: &'static [Self] = &[$(Self::$variant,)+];
 
             pub const fn from_fourcc(code: FourCC) -> Self {
-                $(if same_fourcc(code.0, *$bytes) {
-                    return Self::$variant;
-                })+
+                $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Self::$variant; })+
                 Self::Unknown(code)
             }
 
             pub const fn fourcc(&self) -> FourCC {
                 match self {
-                    $(Self::$variant => FourCC(*$bytes),)+
+                    $(Self::$variant => FourCC::from_array(*$bytes),)+
                     Self::Unknown(code) => *code,
                 }
             }
@@ -104,7 +115,7 @@ macro_rules! field_key_enum {
     };
 }
 
-field_key_enum! {
+fourcc_enum!(pub enum FieldKey with_unknown {
     Bkgd = b"BKGD",
     Grp0 = b"GRP0",
     Icvo = b"icvo",
@@ -138,49 +149,9 @@ field_key_enum! {
     pict = b"pict",
     vSrn = b"vSrn",
     vstl = b"vstl",
-}
+});
 
-impl From<FourCC> for FieldKey {
-    fn from(value: FourCC) -> Self {
-        Self::from_fourcc(value)
-    }
-}
-
-impl From<&FieldKey> for FourCC {
-    fn from(value: &FieldKey) -> Self {
-        value.fourcc()
-    }
-}
-
-macro_rules! value_tag_enum {
-    ($($variant:ident = $bytes:literal),+ $(,)?) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-        pub enum ValueTag {
-            $($variant,)+
-        }
-
-        impl ValueTag {
-            #[cfg(test)]
-            const ALL: &'static [Self] = &[$(Self::$variant,)+];
-
-            pub const fn from_fourcc(code: FourCC) -> Option<Self> {
-                $(if same_fourcc(code.0, *$bytes) {
-                    return Some(Self::$variant);
-                })+
-                None
-            }
-
-            pub const fn fourcc(self) -> FourCC {
-                match self {
-                    $(Self::$variant => FourCC(*$bytes),)+
-                }
-            }
-        }
-    };
-}
-
-value_tag_enum! {
+fourcc_enum!(pub enum ValueTag {
     Bool = b"bool",
     Shor = b"shor",
     Long = b"long",
@@ -189,7 +160,7 @@ value_tag_enum! {
     Type = b"type",
     Blob = b"blob",
     Ustr = b"ustr",
-}
+});
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

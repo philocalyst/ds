@@ -166,7 +166,7 @@ pub struct DsStoreHeader {
 impl DsStoreHeader {
     pub const LEN: usize = 36;
     pub const ALIGNMENT: u32 = 1;
-    pub const MAGIC: FourCC = FourCC(*b"Bud1");
+    pub const MAGIC: FourCC = FourCC::from_array(*b"Bud1");
     pub const PADDING: [u8; 16] = [0, 0, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
     pub const fn new(allocator_offset: BuddyOffset, allocator_length: u32) -> Self {

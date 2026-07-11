@@ -191,8 +191,8 @@ mod tests {
         let mut bytes = Cursor::new(Vec::new());
         bytes.write_be(&1u32).unwrap();
         bytes.write_be(&0x2eu16).unwrap();
-        bytes.write_be(&FourCC(*b"test")).unwrap();
-        bytes.write_be(&FourCC(*b"nope")).unwrap();
+        bytes.write_be(&FourCC::from_array(*b"test")).unwrap();
+        bytes.write_be(&FourCC::from_array(*b"nope")).unwrap();
 
         bytes.set_position(0);
         assert!(matches!(
