@@ -1,5 +1,8 @@
 use thiserror::Error;
 
+/// A byte range within the source file where an error was detected.
+pub type Span = (usize, usize);
+
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub struct ValidationWarning {
@@ -14,7 +17,7 @@ pub enum DSError {
     TooShort,
 
     #[error("table of contents missing 'DSDB' key")]
-    TocMissingDsdb { span: (usize, usize) },
+    TocMissingDsdb { span: Span },
 
     #[error("block id {block_id} out of range (offsets len {len})")]
     BlockIdOutOfRange { block_id: usize, len: usize },
@@ -49,3 +52,6 @@ pub enum DSError {
     #[error("binary structure assertion failed: {message}")]
     AssertFail { message: String },
 }
+
+
+

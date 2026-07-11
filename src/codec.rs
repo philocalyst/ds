@@ -60,6 +60,8 @@ pub(crate) fn checked_u32_len(what: &'static str, len: usize) -> Result<u32, DSE
     u32::try_from(len).map_err(|_| DSError::CountTooLarge { what, count: len })
 }
 
+// --- Custom Parsers & Writers --- //
+
 #[binrw::parser(reader, endian)]
 fn read_value() -> BinResult<Value> {
     let tag: PosValue<FourCC> = reader.read_type(endian)?;
@@ -126,7 +128,7 @@ fn write_value(value: &Value) -> BinResult<()> {
 
 // --- Helpers --- //
 
-pub(crate) fn span(offset: usize, len: usize) -> (usize, usize) {
+pub(crate) fn span(offset: usize, len: usize) -> crate::error::Span {
     (offset, len)
 }
 
@@ -160,6 +162,8 @@ impl DSError {
     }
 }
 
+// --- Tests --- //
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,4 +193,7 @@ mod tests {
         bytes.set_position(0);
         assert!(read_record(&mut bytes).is_err());
     }
+
 }
+
+

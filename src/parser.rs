@@ -41,6 +41,7 @@ impl<'a> ParseContext<'a> {
         }
     }
 
+    /// Records a validation issue as a warning instead of failing the parse.
     fn report_warning(&mut self, warning: ValidationWarning) {
         self.validation_warnings.push(warning);
     }
@@ -78,6 +79,8 @@ pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
     })
 }
 
+// --- Header Parsing & Validation --- //
+
 fn parse_header(context: &mut ParseContext<'_>) -> Result<DsStoreHeader, DSError> {
     let mut cursor = Cursor::new(context.file_buffer);
     let header: DsStoreHeader = cursor.read_be().map_err(DSError::from_binrw)?;
@@ -102,6 +105,8 @@ fn validate_header_alignment(
     });
     Ok(())
 }
+
+// --- Allocator Parsing --- //
 
 #[binrw]
 #[brw(big)]
@@ -246,6 +251,7 @@ fn parse_btree_node(
         records_accumulator.push(read_record(&mut cursor)?);
     }
 
+    // Process the final child pointer if this node is an internal branch
     if is_internal_node {
         parse_btree_node(
             file_buffer,
@@ -261,8 +267,7 @@ fn parse_btree_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldKey, Record, Value};
-    use crate::write_dsstore;
+    use crate::{FieldKey, Record, Value, write_dsstore};
 
     fn records() -> Vec<Record> {
         vec![Record {

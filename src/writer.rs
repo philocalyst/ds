@@ -1,3 +1,10 @@
+//! Serialization support: build a `.DS_Store` file from a set of records.
+//!
+//! The layout produced is the minimal well-formed shape Finder writes for
+//! small stores: a buddy allocator managing the file, a table of contents
+//! with a single `DSDB` entry pointing at the B-tree master block, and a
+//! single leaf node holding every record.
+
 use crate::{
     DSError, Record,
     codec::{checked_u32_len, write_bin_to_vec, write_record},
@@ -7,6 +14,10 @@ use crate::{
     },
 };
 
+/// Serialize `records` into a complete `.DS_Store` file image.
+///
+/// Records are sorted into the order the B-tree requires (case-insensitive
+/// filename, then structure id), so callers may pass them in any order.
 pub fn write_dsstore(records: &[Record]) -> Result<Vec<u8>, DSError> {
     let (leaf_node_buffer, record_count) = create_btree_leaf_node(records)?;
 
@@ -43,6 +54,7 @@ pub fn write_dsstore(records: &[Record]) -> Result<Vec<u8>, DSError> {
     )
 }
 
+/// Sorts records and serializes them into a single B-Tree leaf node.
 fn create_btree_leaf_node(records: &[Record]) -> Result<(Vec<u8>, u32), DSError> {
     let mut sorted_records: Vec<_> = records.iter().collect();
     sorted_records
@@ -65,6 +77,7 @@ fn create_btree_leaf_node(records: &[Record]) -> Result<(Vec<u8>, u32), DSError>
     Ok((leaf_node_buffer, record_count))
 }
 
+/// Constructs the Allocator Offset Table and Table of Contents.
 fn build_bookkeeping_structures(
     allocator: &BuddyAllocator,
     encoded_addresses: Vec<EncodedAddress>,
@@ -79,6 +92,7 @@ fn build_bookkeeping_structures(
     Ok(bookkeeping_buffer)
 }
 
+/// Creates the file buffer, writes the header, and places all allocated blocks into their offsets.
 fn assemble_final_file(
     allocator: &BuddyAllocator,
     bookkeeping_offset: BuddyOffset,
@@ -110,6 +124,7 @@ fn assemble_final_file(
     Ok(file_buffer)
 }
 
+/// Copy a block's content to its buddy-space offset (file offset + 4).
 fn write_block_to_file(
     file_buffer: &mut [u8],
     offset: BuddyOffset,
@@ -131,6 +146,9 @@ fn write_block_to_file(
     Ok(())
 }
 
+/// A buddy allocator over the 2^31-byte space following the 4-byte magic
+/// prefix. The first 32 bytes are reserved for the file header, matching
+/// the layout Finder produces.
 struct BuddyAllocator {
     free_blocks: [Vec<BuddyOffset>; TableOfContents::FREELIST_BUCKETS],
     highest_allocated_offset: u32,
@@ -140,6 +158,8 @@ impl BuddyAllocator {
     fn new() -> Self {
         let mut free_blocks = std::array::from_fn(|_| Vec::new());
 
+        // The space minus the reserved 32-byte header decomposes into one
+        // free buddy of each power of two, sitting at its own size's offset.
         for bucket_index in BlockSize::MINIMUM_LOG2..BlockSize::MAXIMUM_LOG2 {
             free_blocks[bucket_index as usize].push(BuddyOffset::new(1 << bucket_index));
         }
@@ -165,6 +185,7 @@ impl BuddyAllocator {
     fn allocate(&mut self, size: BlockSize) -> Result<BuddyOffset, DSError> {
         let wanted_bucket_index = size.log2().max(BlockSize::MINIMUM_LOG2);
 
+        // Find the first available bucket large enough to fulfill the request.
         let available_bucket_index = (wanted_bucket_index..BlockSize::MAXIMUM_LOG2)
             .find(|&bucket| !self.free_blocks[bucket as usize].is_empty())
             .ok_or(DSError::AllocatorExhausted {
@@ -174,6 +195,7 @@ impl BuddyAllocator {
         self.free_blocks[available_bucket_index as usize].sort_unstable();
         let allocated_offset = self.free_blocks[available_bucket_index as usize].remove(0);
 
+        // Split the block downwards, populating the intermediate free lists until we hit the target size.
         for current_bucket_index in (wanted_bucket_index..available_bucket_index).rev() {
             let split_offset =
                 allocated_offset.checked_add(1 << current_bucket_index, "buddy split offset")?;
