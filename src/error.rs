@@ -28,11 +28,30 @@ pub enum DSError {
     #[error("records need {needed} bytes but a single B-tree page holds {page_size}")]
     RecordsTooLarge { needed: usize, page_size: usize },
 
-    #[error("{what} count {count} exceeds u32::MAX")]
-    CountTooLarge { what: &'static str, count: usize },
+    #[error("record count {count} exceeds u32::MAX")]
+    RecordCountTooLarge {
+        count: usize,
+        #[source]
+        source: std::num::TryFromIntError,
+    },
 
-    #[error("integer overflow while computing {context}")]
-    IntegerOverflow { context: &'static str },
+    #[error("integer overflow while computing writer file length")]
+    FileLengthOverflow,
+
+    #[error("integer overflow while placing block in file")]
+    BlockPlacementOverflow,
+
+    #[error("integer overflow while computing buddy allocation end")]
+    BuddyAllocationEndOverflow,
+
+    #[error("integer overflow while converting buddy offset to file index")]
+    BuddyOffsetToFileIndexOverflow,
+
+    #[error("integer overflow while computing encoded address range")]
+    EncodedAddressRangeOverflow,
+
+    #[error("integer overflow while splitting buddy block")]
+    BuddySplitOverflow,
 
     #[error("invalid buddy block size {size}; expected a non-zero power of two")]
     InvalidBlockSize { size: u32 },
@@ -43,15 +62,9 @@ pub enum DSError {
     #[error("bad magic bytes in header")]
     BadMagic,
 
-    #[error("invalid data type tag: {tag}")]
-    UnknownDataType { tag: String },
+    #[error("allocator offset mismatch: first {first:#x} != second {second:#x}")]
+    AllocatorOffsetMismatch { first: u32, second: u32 },
 
-    #[error("UTF-16BE decode error")]
-    Utf16Decode,
-
-    #[error("binary structure assertion failed: {message}")]
-    AssertFail { message: String },
+    #[error("binary read/write error")]
+    BinrwError(binrw::Error),
 }
-
-
-

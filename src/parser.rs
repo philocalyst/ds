@@ -83,7 +83,14 @@ pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
 
 fn parse_header(context: &mut ParseContext<'_>) -> Result<DsStoreHeader, DSError> {
     let mut cursor = Cursor::new(context.file_buffer);
-    let header: DsStoreHeader = cursor.read_be().map_err(DSError::from_binrw)?;
+    let header: DsStoreHeader = cursor.read_be()?;
+
+    if header.repeated_allocator_offset != header.allocator_offset {
+        return Err(DSError::AllocatorOffsetMismatch {
+            first: header.allocator_offset.get(),
+            second: header.repeated_allocator_offset.get(),
+        });
+    }
 
     validate_header_alignment(context, &header)?;
 
@@ -126,8 +133,7 @@ fn parse_allocator(
     let allocator_offset = header.allocator_offset;
     let mut cursor = Cursor::new(context.file_buffer);
     let block: BookkeepingBlock = cursor
-        .read_be_args((allocator_offset,))
-        .map_err(DSError::from_binrw)?;
+        .read_be_args((allocator_offset,))?;
 
     if block.offset_table.second_header_word != 0 {
         let file_index =
@@ -190,7 +196,7 @@ fn parse_btree_master(
         .ok_or(DSError::Eof)?;
 
     let mut cursor = Cursor::new(buffer_slice);
-    let master_node: BTreeMaster = cursor.read_be().map_err(DSError::from_binrw)?;
+    let master_node: BTreeMaster = cursor.read_be()?;
 
     validate_btree_page_size(context, &master_node, master_range.start)?;
 
@@ -234,13 +240,13 @@ fn parse_btree_node(
     let buffer_slice = file_buffer.get(file_range).ok_or(DSError::Eof)?;
 
     let mut cursor = Cursor::new(buffer_slice);
-    let node_header: BTreeNodeHeader = cursor.read_be().map_err(DSError::from_binrw)?;
+    let node_header: BTreeNodeHeader = cursor.read_be()?;
 
     let is_internal_node = !node_header.next_id.is_null();
 
     for _ in 0..node_header.record_count {
         if is_internal_node {
-            let child_identifier: BlockId = cursor.read_be().map_err(DSError::from_binrw)?;
+            let child_identifier: BlockId = cursor.read_be()?;
             parse_btree_node(
                 file_buffer,
                 allocator,
@@ -300,7 +306,7 @@ mod tests {
         bytes[16..20].copy_from_slice(&999u32.to_be_bytes());
         assert!(matches!(
             parse_dsstore(&bytes),
-            Err(DSError::AssertFail { .. })
+            Err(DSError::AllocatorOffsetMismatch { .. })
         ));
     }
 }
