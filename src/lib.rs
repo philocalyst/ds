@@ -1,7 +1,15 @@
+mod codec;
 mod error;
+pub mod layout;
 mod parser;
 pub mod types;
+mod writer;
 
 pub use error::{DSError, ValidationWarning};
-pub use parser::{DSStore, parse_dsstore};
-pub use types::{FieldKey, FourCC, Record, Value};
+pub use layout::{
+    AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BlockSize, BuddyOffset,
+    DsStoreHeader, EncodedAddress, FreeListBucket, TableOfContents, TocEntry,
+};
+pub use parser::{DSStore, parse_dsstore, parse_dsstore_with_strict};
+pub use types::{FieldKey, FourCC, Record, Value, ValueTag};
+pub use writer::write_dsstore;

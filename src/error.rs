@@ -104,9 +104,31 @@ pub enum DSError {
         span: SourceSpan,
     },
 
-    #[error("nom parse failure: {context}")]
-    #[diagnostic(help("An internal parse step failed; see context for details."))]
-    NomFailure { context: &'static str },
+    #[error("records need {needed} bytes but a single B-tree page holds {page_size}")]
+    #[diagnostic(help("Reduce the number or size of records; multi-page writing is unsupported."))]
+    RecordsTooLarge { needed: usize, page_size: usize },
+
+    #[error("{what} count {count} exceeds u32::MAX")]
+    #[diagnostic(help("The .DS_Store binary format stores this count in a 32-bit field."))]
+    CountTooLarge { what: &'static str, count: usize },
+
+    #[error("integer overflow while computing {context}")]
+    #[diagnostic(help(
+        "The input describes offsets or lengths that cannot be represented safely."
+    ))]
+    IntegerOverflow { context: &'static str },
+
+    #[error("invalid buddy block size {size}; expected a non-zero power of two")]
+    #[diagnostic(help("Buddy allocator block sizes are encoded as log2(size)."))]
+    InvalidBlockSize { size: u32 },
+
+    #[error("buddy allocator exhausted while searching for bucket {requested_bucket}")]
+    #[diagnostic(help("The writer could not find a large enough free buddy block."))]
+    AllocatorExhausted { requested_bucket: u32 },
+
+    #[error("binary format error: {context}")]
+    #[diagnostic(help("The .DS_Store binary layout did not match the expected on-disk format."))]
+    Binrw { context: String },
 }
 
 impl DSError {

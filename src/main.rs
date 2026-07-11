@@ -1,6 +1,6 @@
 use clap::Parser;
 use ds::{
-    parse_dsstore,
+    parse_dsstore_with_strict,
     types::{FieldKey, Record, Value},
 };
 use miette::{IntoDiagnostic, Result, miette};
@@ -21,8 +21,7 @@ struct Cli {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let bytes = fs::read(&cli.path).into_diagnostic()?;
-    let res = parse_dsstore(&bytes);
-    let store = res.map_err(|e| miette!(e))?;
+    let store = parse_dsstore_with_strict(&bytes, cli.strict).map_err(|e| miette!(e))?;
 
     if !store.warnings.is_empty() {
         eprintln!("Warnings:");
