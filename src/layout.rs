@@ -211,3 +211,62 @@ impl AllocatorOffsetTable {
         }
     }
 }
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone)]
+pub struct TableOfContents {
+    #[br(temp)]
+    #[bw(try_calc = u32::try_from(entries.len()))]
+    entry_count: u32,
+    #[br(count = entry_count)]
+    pub entries: Vec<TocEntry>,
+    #[br(count = Self::FREELIST_BUCKETS)]
+    #[bw(assert(freelist_buckets.len() == Self::FREELIST_BUCKETS))]
+    pub freelist_buckets: Vec<FreeListBucket>,
+}
+
+impl TableOfContents {
+    pub const DSDB: &'static str = "DSDB";
+    pub const FREELIST_BUCKETS: usize = 32;
+
+    pub fn dsdb(master_id: BlockId, freelist_buckets: Vec<FreeListBucket>) -> Self {
+        TableOfContents {
+            entries: vec![TocEntry {
+                name: Self::DSDB.to_string(),
+                block_id: master_id,
+            }],
+            freelist_buckets,
+        }
+    }
+}
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone)]
+pub struct TocEntry {
+    #[br(temp)]
+    #[bw(try_calc = u8::try_from(name.len()))]
+    name_len: u8,
+    #[br(count = name_len, map = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned())]
+    #[bw(map = |name: &String| name.as_bytes().to_vec())]
+    pub name: String,
+    pub block_id: BlockId,
+}
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone)]
+pub struct FreeListBucket {
+    #[br(temp)]
+    #[bw(try_calc = u32::try_from(offsets.len()))]
+    offset_count: u32,
+    #[br(count = offset_count)]
+    pub offsets: Vec<BuddyOffset>,
+}
+
+impl FreeListBucket {
+    pub fn new(offsets: Vec<BuddyOffset>) -> Self {
+        FreeListBucket { offsets }
+    }
+}
