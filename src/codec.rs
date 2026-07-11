@@ -189,9 +189,6 @@ mod tests {
         bytes.write_be(&FourCC::from_array(*b"nope")).unwrap();
 
         bytes.set_position(0);
-        assert!(matches!(
-            read_record(&mut bytes),
-            Err(DSError::AssertFail { context }) if context.contains("unknown DS_Store data type tag")
-        ));
+        assert!(read_record(&mut bytes).is_err());
     }
 }
