@@ -7,7 +7,7 @@
 
 use crate::{
     DSError, Record,
-    codec::{checked_u32_len, write_bin_to_vec, write_record},
+    codec::{write_bin_to_vec, write_record},
     layout::{
         AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BlockSize, BuddyOffset,
         DsStoreHeader, EncodedAddress, FreeListBucket, TableOfContents,
@@ -60,7 +60,8 @@ fn create_btree_leaf_node(records: &[Record]) -> Result<(Vec<u8>, u32), DSError>
     sorted_records
         .sort_by_cached_key(|record| (record.name.to_lowercase(), record.field.fourcc().bytes()));
 
-    let record_count = checked_u32_len("record", sorted_records.len())?;
+    let record_count = u32::try_from(sorted_records.len())
+        .map_err(|e| DSError::RecordCountTooLarge { count: sorted_records.len(), source: e })?;
     let mut leaf_node_buffer = write_bin_to_vec(&BTreeNodeHeader::leaf(record_count))?;
 
     for record in sorted_records {
@@ -104,9 +105,7 @@ fn assemble_final_file(
 ) -> Result<Vec<u8>, DSError> {
     let total_file_length = BuddyOffset::FILE_CONTENT_OFFSET
         .checked_add(allocator.highest_allocated_offset() as usize)
-        .ok_or(DSError::IntegerOverflow {
-            context: "writer file length",
-        })?;
+        .ok_or(DSError::FileLengthOverflow)?;
 
     let mut file_buffer = vec![0u8; total_file_length];
 
@@ -134,9 +133,7 @@ fn write_block_to_file(
     let end_position =
         start_position
             .checked_add(content.len())
-            .ok_or(DSError::IntegerOverflow {
-                context: "block placement",
-            })?;
+            .ok_or(DSError::BlockPlacementOverflow)?;
 
     let target_slice = file_buffer
         .get_mut(start_position..end_position)
@@ -197,17 +194,19 @@ impl BuddyAllocator {
 
         // Split the block downwards, populating the intermediate free lists until we hit the target size.
         for current_bucket_index in (wanted_bucket_index..available_bucket_index).rev() {
-            let split_offset =
-                allocated_offset.checked_add(1 << current_bucket_index, "buddy split offset")?;
+            let split_offset = BuddyOffset(
+                allocated_offset
+                    .get()
+                    .checked_add(1 << current_bucket_index)
+                    .ok_or(DSError::BuddySplitOverflow)?,
+            );
             self.free_blocks[current_bucket_index as usize].push(split_offset);
         }
 
         let end_position = allocated_offset
             .get()
             .checked_add(1 << wanted_bucket_index)
-            .ok_or(DSError::IntegerOverflow {
-                context: "buddy allocation end",
-            })?;
+            .ok_or(DSError::BuddyAllocationEndOverflow)?;
 
         self.highest_allocated_offset = self.highest_allocated_offset.max(end_position);
 

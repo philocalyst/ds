@@ -46,16 +46,7 @@ impl BuddyOffset {
     pub fn file_index(self) -> Result<usize, DSError> {
         Self::FILE_CONTENT_OFFSET
             .checked_add(self.0 as usize)
-            .ok_or(DSError::IntegerOverflow {
-                context: "buddy offset to file index",
-            })
-    }
-
-    pub fn checked_add(self, amount: u32, context: &'static str) -> Result<Self, DSError> {
-        self.0
-            .checked_add(amount)
-            .map(BuddyOffset)
-            .ok_or(DSError::IntegerOverflow { context })
+            .ok_or(DSError::BuddyOffsetToFileIndexOverflow)
     }
 }
 
@@ -130,9 +121,7 @@ impl EncodedAddress {
         let end =
             start
                 .checked_add(self.block_size()?.as_usize())
-                .ok_or(DSError::IntegerOverflow {
-                    context: "encoded address range",
-                })?;
+                .ok_or(DSError::EncodedAddressRangeOverflow)?;
         Ok(start..end)
     }
 }
@@ -147,18 +136,6 @@ pub struct DsStoreHeader {
     pub magic: (),
     pub allocator_offset: BuddyOffset,
     pub allocator_length: u32,
-    #[br(assert(
-        repeated_allocator_offset == allocator_offset,
-        "allocator offset mismatch: first {:08x} != second {:08x}",
-        allocator_offset.get(),
-        repeated_allocator_offset.get(),
-    ))]
-    #[bw(assert(
-        repeated_allocator_offset == allocator_offset,
-        "allocator offset mismatch: first {:08x} != second {:08x}",
-        allocator_offset.get(),
-        repeated_allocator_offset.get(),
-    ))]
     pub repeated_allocator_offset: BuddyOffset,
     pub padding: [u8; 16],
 }

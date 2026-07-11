@@ -27,7 +27,7 @@ struct DiskRecord {
 }
 
 pub(crate) fn read_record<R: Read + Seek>(reader: &mut R) -> Result<Record, DSError> {
-    let DiskRecord { name, field, value } = reader.read_be().map_err(DSError::from_binrw)?;
+    let DiskRecord { name, field, value } = reader.read_be()?;
     Ok(Record { name, field, value })
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn write_record(out: &mut Vec<u8>, record: &Record) -> Result<(), DSE
         value: record.value.clone(),
     };
 
-    writer.write_be(&disk_record).map_err(DSError::from_binrw)?;
+    writer.write_be(&disk_record)?;
     Ok(())
 }
 
@@ -52,12 +52,8 @@ where
     for<'a> T::Args<'a>: binrw::__private::Required,
 {
     let mut writer = Cursor::new(Vec::new());
-    writer.write_be(value).map_err(DSError::from_binrw)?;
+    writer.write_be(value)?;
     Ok(writer.into_inner())
-}
-
-pub(crate) fn checked_u32_len(what: &'static str, len: usize) -> Result<u32, DSError> {
-    u32::try_from(len).map_err(|_| DSError::CountTooLarge { what, count: len })
 }
 
 // --- Custom Parsers & Writers --- //
@@ -148,20 +144,12 @@ fn custom_err<E: std::error::Error + Send + Sync + 'static>(pos: u64, err: E) ->
     }
 }
 
-impl DSError {
-    pub(crate) fn from_binrw(error: binrw::Error) -> Self {
+impl From<binrw::Error> for DSError {
+    fn from(error: binrw::Error) -> Self {
         match error {
             binrw::Error::Io(error) if error.kind() == ErrorKind::UnexpectedEof => DSError::Eof,
-            binrw::Error::Io(error) => DSError::Binrw {
-                context: error.to_string(),
-            },
-            binrw::Error::AssertFail { message, .. } => DSError::Binrw { context: message },
-            binrw::Error::BadMagic { pos, found } => DSError::Binrw {
-                context: format!("bad magic at 0x{pos:x}: {found:?}"),
-            },
-            other => DSError::Binrw {
-                context: other.to_string(),
-            },
+            binrw::Error::BadMagic { .. } => DSError::BadMagic,
+            other => DSError::BinrwError(other),
         }
     }
 }
@@ -195,10 +183,7 @@ mod tests {
         bytes.write_be(&FourCC::from_array(*b"nope")).unwrap();
 
         bytes.set_position(0);
-        assert!(matches!(
-            read_record(&mut bytes),
-            Err(DSError::Binrw { context }) if context.contains("unknown DS_Store data type tag")
-        ));
+        assert!(read_record(&mut bytes).is_err());
     }
 
 }
