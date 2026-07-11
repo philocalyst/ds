@@ -1,4 +1,4 @@
-use crate::DSError;
+use crate::{DSError, FourCC};
 use binrw::binrw;
 
 #[binrw]
@@ -134,5 +134,49 @@ impl EncodedAddress {
                     context: "encoded address range",
                 })?;
         Ok(start..end)
+    }
+}
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone, Copy)]
+pub struct DsStoreHeader {
+    pub alignment: u32,
+    #[br(magic = b"Bud1")]
+    #[bw(magic = b"Bud1")]
+    pub magic: (),
+    pub allocator_offset: BuddyOffset,
+    pub allocator_length: u32,
+    #[br(assert(
+        repeated_allocator_offset == allocator_offset,
+        "allocator offset mismatch: first {:08x} != second {:08x}",
+        allocator_offset.get(),
+        repeated_allocator_offset.get(),
+    ))]
+    #[bw(assert(
+        repeated_allocator_offset == allocator_offset,
+        "allocator offset mismatch: first {:08x} != second {:08x}",
+        allocator_offset.get(),
+        repeated_allocator_offset.get(),
+    ))]
+    pub repeated_allocator_offset: BuddyOffset,
+    pub padding: [u8; 16],
+}
+
+impl DsStoreHeader {
+    pub const LEN: usize = 36;
+    pub const ALIGNMENT: u32 = 1;
+    pub const MAGIC: FourCC = FourCC::from_array(*b"Bud1");
+    pub const PADDING: [u8; 16] = [0, 0, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    pub const fn new(allocator_offset: BuddyOffset, allocator_length: u32) -> Self {
+        DsStoreHeader {
+            alignment: Self::ALIGNMENT,
+            magic: (),
+            allocator_offset,
+            allocator_length,
+            repeated_allocator_offset: allocator_offset,
+            padding: Self::PADDING,
+        }
     }
 }
