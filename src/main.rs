@@ -1,9 +1,5 @@
 use clap::Parser;
-use ds::{
-    parse_dsstore,
-    types::{FieldKey, Record, Value},
-};
-use miette::{IntoDiagnostic, Result, miette};
+use ds::{parse_dsstore, types::{FieldKey, Record, Value}};
 use std::fs;
 
 #[derive(Parser, Debug)]
@@ -12,17 +8,12 @@ use std::fs;
 struct Cli {
     /// Path to .DS_Store file
     path: String,
-
-    /// Strict mode: treat validation warnings as errors
-    #[arg(long)]
-    strict: bool,
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let bytes = fs::read(&cli.path).into_diagnostic()?;
-    let res = parse_dsstore(&bytes);
-    let store = res.map_err(|e| miette!(e))?;
+    let bytes = fs::read(&cli.path)?;
+    let store = parse_dsstore(&bytes)?;
 
     if !store.warnings.is_empty() {
         eprintln!("Warnings:");
