@@ -28,13 +28,13 @@ pub fn write_dsstore(records: &[Record]) -> Result<Vec<u8>, DSError> {
     let leaf_node_offset = allocator.allocate(BTreeMaster::PAGE_SIZE)?;
 
     let encoded_addresses = vec![
-        EncodedAddress::pack(bookkeeping_offset, AllocatorOffsetTable::BLOCK_SIZE),
-        EncodedAddress::pack(master_node_offset, BTreeMaster::BLOCK_SIZE),
-        EncodedAddress::pack(leaf_node_offset, BTreeMaster::PAGE_SIZE),
+        (bookkeeping_offset, AllocatorOffsetTable::BLOCK_SIZE).into(),
+        (master_node_offset, BTreeMaster::BLOCK_SIZE).into(),
+        (leaf_node_offset, BTreeMaster::PAGE_SIZE).into(),
     ];
 
-    let master_block_identifier = BlockId::new(1);
-    let leaf_block_identifier = BlockId::new(2);
+    let master_block_identifier: BlockId = 1.into();
+    let leaf_block_identifier: BlockId = 2.into();
 
     let master_node_buffer = write_bin_to_vec(&BTreeMaster::single_leaf(
         leaf_block_identifier,
@@ -160,7 +160,7 @@ impl BuddyAllocator {
         // The space minus the reserved 32-byte header decomposes into one
         // free buddy of each power of two, sitting at its own size's offset.
         for bucket_index in BlockSize::MINIMUM_LOG2..BlockSize::MAXIMUM_LOG2 {
-            free_blocks[bucket_index as usize].push(BuddyOffset::new(1 << bucket_index));
+            free_blocks[bucket_index as usize].push((1 << bucket_index).into());
         }
 
         BuddyAllocator {
@@ -221,20 +221,12 @@ mod tests {
     use super::*;
     use crate::{FieldKey, FourCC, Value, parser::parse_dsstore};
 
-    fn record(name: &str, field: FieldKey, value: Value) -> Record {
-        Record {
-            name: name.into(),
-            field,
-            value,
-        }
-    }
-
     fn sample_records() -> Vec<Record> {
         vec![
-            record(".", FieldKey::vSrn, Value::Long(1)),
-            record("Applications", FieldKey::Iloc, Value::Blob(vec![0; 16])),
-            record("Sample.app", FieldKey::Iloc, Value::Blob(vec![1; 16])),
-            record(".", FieldKey::bwsp, Value::Blob(b"fake plist".to_vec())),
+            Record::new(".", FieldKey::vSrn, 1u32),
+            Record::new("Applications", FieldKey::Iloc, vec![0u8; 16]),
+            Record::new("Sample.app", FieldKey::Iloc, vec![1u8; 16]),
+            Record::new(".", FieldKey::bwsp, b"fake plist".to_vec()),
         ]
     }
 
@@ -252,7 +244,7 @@ mod tests {
 
     #[test]
     fn rejects_records_beyond_one_page() {
-        let oversized = vec![record("huge", FieldKey::icvp, Value::Blob(vec![0; 5000]))];
+        let oversized = vec![Record::new("huge", FieldKey::icvp, vec![0u8; 5000])];
         assert!(matches!(
             write_dsstore(&oversized),
             Err(DSError::RecordsTooLarge { .. })
@@ -262,20 +254,12 @@ mod tests {
     #[test]
     fn round_trips_every_value_type() {
         let records = vec![
-            record(
-                "a",
-                FieldKey::Unknown(FourCC::from_array(*b"test")),
-                Value::Bool(true),
-            ),
-            record("b", FieldKey::cmmt, Value::Ustr("héllo".into())),
-            record("c", FieldKey::modD, Value::Dutc(123_456_789)),
-            record("d", FieldKey::phyS, Value::Comp(42)),
-            record(
-                "e",
-                FieldKey::vstl,
-                Value::Type(FourCC::from_array(*b"icnv")),
-            ),
-            record("f", FieldKey::extn, Value::Shor(7)),
+            Record::new("a", FourCC::from(*b"test").into(), Value::Bool(true)),
+            Record::new("b", FieldKey::cmmt, "héllo"),
+            Record::new("c", FieldKey::modD, Value::Dutc(123_456_789)),
+            Record::new("d", FieldKey::phyS, Value::Comp(42)),
+            Record::new("e", FieldKey::vstl, FourCC::from(*b"icnv")),
+            Record::new("f", FieldKey::extn, Value::Shor(7)),
         ];
         let parsed = parse_dsstore(&write_dsstore(&records).unwrap()).unwrap();
         assert!(parsed.warnings.is_empty());

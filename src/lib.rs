@@ -1,5 +1,15 @@
 #![allow(unstable_name_collisions)]
 
+//! Parser and writer for Apple `.DS_Store` files.
+//!
+//! ```ignore
+//! let bytes = std::fs::read(".DS_Store")?;
+//! let store = ds_parser::parse_dsstore(&bytes)?;
+//! for record in &store.records {
+//!     println!("{} {:?} {:?}", record.name, record.field, record.value);
+//! }
+//! ```
+
 mod codec;
 mod error;
 pub mod layout;

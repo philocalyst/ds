@@ -1,9 +1,9 @@
 use thiserror::Error;
 
-/// A byte range within the source file where an error was detected.
+/// A byte range `(start, end)` within the source file.
 pub type Span = (usize, usize);
 
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+/// A non-fatal issue detected during parsing.
 #[derive(Debug, Clone)]
 pub struct ValidationWarning {
     pub offset: usize,
@@ -11,6 +11,7 @@ pub struct ValidationWarning {
     pub suggestion: Option<String>,
 }
 
+/// Errors that can occur when parsing or writing a `.DS_Store` file.
 #[derive(Debug, Error)]
 pub enum DSError {
     #[error("file too small to be a .DS_Store (must be at least 36 bytes)")]

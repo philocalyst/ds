@@ -1,10 +1,13 @@
 use binrw::binrw;
 use std::{error::Error, fmt};
 
+/// A four-character code as used throughout `.DS_Store` files.
+///
+/// Construct from raw bytes via [`FourCC::from_array`], [`FourCC::from_bytes`],
+/// or the infallible `From<[u8; 4]>`.
 #[binrw]
 #[brw(big)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FourCC(pub u8, pub u8, pub u8, pub u8);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,10 +24,12 @@ impl fmt::Display for FourCcError {
 impl Error for FourCcError {}
 
 impl FourCC {
+    /// Create a `FourCC` from four bytes (no validation).
     pub const fn from_array(bytes: [u8; 4]) -> Self {
         FourCC(bytes[0], bytes[1], bytes[2], bytes[3])
     }
 
+    /// Create a `FourCC` from four ASCII bytes.
     pub fn from_bytes(bytes: [u8; 4]) -> Result<Self, FourCcError> {
         if bytes.is_ascii() {
             Ok(FourCC::from_array(bytes))
@@ -33,16 +38,21 @@ impl FourCC {
         }
     }
 
+    /// Return the four bytes of this code.
     pub const fn bytes(self) -> [u8; 4] {
         [self.0, self.1, self.2, self.3]
     }
 }
 
-impl TryFrom<[u8; 4]> for FourCC {
-    type Error = FourCcError;
+impl From<[u8; 4]> for FourCC {
+    fn from(value: [u8; 4]) -> Self {
+        Self::from_array(value)
+    }
+}
 
-    fn try_from(value: [u8; 4]) -> Result<Self, Self::Error> {
-        Self::from_bytes(value)
+impl From<FourCC> for [u8; 4] {
+    fn from(value: FourCC) -> Self {
+        value.bytes()
     }
 }
 
@@ -64,7 +74,6 @@ macro_rules! fourcc_enum {
         $($variant:ident = $bytes:literal),+ $(,)?
     }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
         pub enum $name {
             $($variant,)+
         }
@@ -73,14 +82,16 @@ macro_rules! fourcc_enum {
             #[cfg(test)]
             const ALL: &'static [Self] = &[$(Self::$variant,)+];
 
-            pub const fn from_fourcc(code: FourCC) -> Option<Self> {
-                $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Some(Self::$variant); })+
-                None
-            }
+    /// Look up a known variant by its FourCC code. Returns `None` for unrecognised codes.
+    pub const fn from_fourcc(code: FourCC) -> Option<Self> {
+        $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Some(Self::$variant); })+
+        None
+    }
 
-            pub const fn fourcc(self) -> FourCC {
+    /// Return the FourCC for this variant.
+    pub const fn fourcc(self) -> FourCC {
                 match self {
-                    $(Self::$variant => FourCC::from_array(*$bytes),)+
+                    $(Self::$variant => FourCC($bytes[0], $bytes[1], $bytes[2], $bytes[3]),)+
                 }
             }
         }
@@ -89,7 +100,6 @@ macro_rules! fourcc_enum {
         $($variant:ident = $bytes:literal),+ $(,)?
     }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
         #[allow(non_camel_case_types)]
         pub enum $name {
             $($variant,)+
@@ -100,19 +110,33 @@ macro_rules! fourcc_enum {
             #[cfg(test)]
             const KNOWN: &'static [Self] = &[$(Self::$variant,)+];
 
-            pub const fn from_fourcc(code: FourCC) -> Self {
-                $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Self::$variant; })+
-                Self::Unknown(code)
-            }
+    /// Look up a known variant, wrapping unrecognised codes as `Unknown`.
+    pub const fn from_fourcc(code: FourCC) -> Self {
+        $(if code.0 == $bytes[0] && code.1 == $bytes[1] && code.2 == $bytes[2] && code.3 == $bytes[3] { return Self::$variant; })+
+        Self::Unknown(code)
+    }
 
-            pub const fn fourcc(&self) -> FourCC {
+    /// Return the FourCC for this variant (including any `Unknown` code).
+    pub const fn fourcc(&self) -> FourCC {
                 match self {
-                    $(Self::$variant => FourCC::from_array(*$bytes),)+
+                    $(Self::$variant => FourCC($bytes[0], $bytes[1], $bytes[2], $bytes[3]),)+
                     Self::Unknown(code) => *code,
                 }
             }
         }
     };
+}
+
+impl From<FourCC> for FieldKey {
+    fn from(code: FourCC) -> Self {
+        FieldKey::from_fourcc(code)
+    }
+}
+
+impl From<FieldKey> for FourCC {
+    fn from(key: FieldKey) -> Self {
+        key.fourcc()
+    }
 }
 
 fourcc_enum!(pub enum FieldKey with_unknown {
@@ -165,7 +189,6 @@ fourcc_enum!(
 );
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Value {
     Bool(bool),
     Shor(u32),
@@ -178,6 +201,7 @@ pub enum Value {
 }
 
 impl Value {
+    /// The type tag identifying this value variant on disk.
     pub const fn tag(&self) -> ValueTag {
         match self {
             Value::Bool(_) => ValueTag::Bool,
@@ -192,12 +216,75 @@ impl Value {
     }
 }
 
+impl From<bool> for Value {
+    fn from(v: bool) -> Self {
+        Value::Bool(v)
+    }
+}
+
+impl From<u32> for Value {
+    fn from(v: u32) -> Self {
+        Value::Long(v)
+    }
+}
+
+impl From<u64> for Value {
+    fn from(v: u64) -> Self {
+        Value::Comp(v)
+    }
+}
+
+impl From<String> for Value {
+    fn from(v: String) -> Self {
+        Value::Ustr(v)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(v: &str) -> Self {
+        Value::Ustr(v.to_owned())
+    }
+}
+
+impl From<FourCC> for Value {
+    fn from(v: FourCC) -> Self {
+        Value::Type(v)
+    }
+}
+
+impl From<Vec<u8>> for Value {
+    fn from(v: Vec<u8>) -> Self {
+        Value::Blob(v)
+    }
+}
+
+/// A single record in a `.DS_Store` file: a filename, a field key, and a typed value.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Record {
     pub name: String,
     pub field: FieldKey,
     pub value: Value,
+}
+
+impl Record {
+    /// Create a new record.
+    ///
+    /// `name` can be a `String` or `&str`; `value` accepts common Rust types via `Into<Value>`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use ds_parser::{FieldKey, Record, Value};
+    /// let r = Record::new(".", FieldKey::vSrn, true);
+    /// let r = Record::new("file.txt", FieldKey::Iloc, vec![0u8; 16]);
+    /// ```
+    pub fn new(name: impl Into<String>, field: FieldKey, value: impl Into<Value>) -> Self {
+        Record {
+            name: name.into(),
+            field,
+            value: value.into(),
+        }
+    }
 }
 
 #[cfg(test)]

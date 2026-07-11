@@ -50,13 +50,41 @@ impl<'a> ParseContext<'a> {
     }
 }
 
+/// The result of parsing a `.DS_Store` file: extracted records and any warnings.
 #[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DSStore {
     pub records: Vec<crate::Record>,
     pub warnings: Vec<ValidationWarning>,
 }
 
+impl From<Vec<crate::Record>> for DSStore {
+    fn from(records: Vec<crate::Record>) -> Self {
+        DSStore {
+            records,
+            warnings: Vec::new(),
+        }
+    }
+}
+
+impl From<DSStore> for Vec<crate::Record> {
+    fn from(store: DSStore) -> Self {
+        store.records
+    }
+}
+
+impl TryFrom<&[u8]> for DSStore {
+    type Error = DSError;
+
+    fn try_from(buf: &[u8]) -> Result<Self, Self::Error> {
+        parse_dsstore(buf)
+    }
+}
+
+/// Parse a `.DS_Store` file from a byte slice.
+///
+/// Returns the extracted records plus any non-fatal validation warnings.
+/// The file is expected to be a valid Apple `.DS_Store` binary (little-endian
+/// buddy allocator with a B-tree of records).
 pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
     if input_buffer.len() < DsStoreHeader::LEN {
         return Err(DSError::TooShort);
@@ -274,14 +302,10 @@ fn parse_btree_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldKey, Record, Value, write_dsstore};
+    use crate::{FieldKey, Record, write_dsstore};
 
     fn records() -> Vec<Record> {
-        vec![Record {
-            name: ".".into(),
-            field: FieldKey::vSrn,
-            value: Value::Long(1),
-        }]
+        vec![Record::new(".", FieldKey::vSrn, 1u32)]
     }
 
     #[test]
