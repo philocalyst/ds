@@ -12,14 +12,15 @@ use std::io::ErrorKind;
 #[brw(big)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DiskRecord {
-    #[br(parse_with = read_utf16be_string)]
-    #[bw(write_with = write_utf16be_string)]
+    #[br(temp)]
+    #[bw(calc = name.encode_utf16().count() as u32)]
+    name_unit_count: u32,
+    #[br(count = name_unit_count, try_map = |chars: Vec<u16>| String::from_utf16(&chars).map_err(|_| binrw::Error::AssertFail { pos: u64::MAX, message: "invalid UTF-16BE in name".into() }))]
+    #[bw(map = |name: &String| name.encode_utf16().collect::<Vec<u16>>())]
     name: String,
-
     #[br(map = FieldKey::from_fourcc)]
     #[bw(map = |k: &FieldKey| k.fourcc())]
     field: FieldKey,
-
     #[br(parse_with = read_value)]
     #[bw(write_with = write_value)]
     value: Value,
@@ -76,7 +77,19 @@ fn read_value() -> BinResult<Value> {
         ValueTag::Comp => Ok(Value::Comp(reader.read_type(endian)?)),
         ValueTag::Dutc => Ok(Value::Dutc(reader.read_type(endian)?)),
         ValueTag::Type => Ok(Value::Type(reader.read_type(endian)?)),
-        ValueTag::Ustr => Ok(Value::Ustr(read_utf16be_string(reader, endian, ())?)),
+        ValueTag::Ustr => {
+            let unit_count: u32 = reader.read_type(endian)?;
+            let pos = reader.stream_position().unwrap_or(0);
+            let mut chars = Vec::with_capacity(unit_count as usize);
+            for _ in 0..unit_count {
+                chars.push(reader.read_type::<u16>(endian)?);
+            }
+            let s = String::from_utf16(&chars).map_err(|_| binrw::Error::AssertFail {
+                pos,
+                message: "invalid UTF-16BE string".into(),
+            })?;
+            Ok(Value::Ustr(s))
+        }
         ValueTag::Blob => {
             let len: u32 = reader.read_type(endian)?;
             let mut bytes = vec![0; len as usize];
@@ -95,7 +108,13 @@ fn write_value(value: &Value) -> BinResult<()> {
         Value::Shor(number) | Value::Long(number) => writer.write_type(number, endian)?,
         Value::Comp(number) | Value::Dutc(number) => writer.write_type(number, endian)?,
         Value::Type(code) => writer.write_type(code, endian)?,
-        Value::Ustr(text) => write_utf16be_string(text, writer, endian, ())?,
+        Value::Ustr(text) => {
+            let unit_count = text.encode_utf16().count() as u32;
+            writer.write_type(&unit_count, endian)?;
+            for unit in text.encode_utf16() {
+                writer.write_type(&unit, endian)?;
+            }
+        }
         Value::Blob(bytes) => {
             let pos = writer.stream_position().unwrap_or(0);
             let len = u32::try_from(bytes.len()).map_err(|e| custom_err(pos, e))?;
@@ -105,52 +124,6 @@ fn write_value(value: &Value) -> BinResult<()> {
         }
     }
     Ok(())
-}
-
-#[binrw::parser(reader, endian)]
-fn read_utf16be_string() -> BinResult<String> {
-    let unit_count: u32 = reader.read_type(endian)?;
-    let byte_count = (unit_count as usize).checked_mul(2).ok_or_else(|| {
-        assert_err(
-            reader.stream_position().unwrap_or(0),
-            "UTF-16BE byte length overflow",
-        )
-    })?;
-
-    let mut bytes = vec![0; byte_count];
-    reader.read_exact(&mut bytes)?;
-
-    let string_pos = reader.stream_position()?.saturating_sub(byte_count as u64);
-    decode_utf16be_bytes(&bytes, string_pos)
-}
-
-#[binrw::writer(writer, endian)]
-#[allow(clippy::ptr_arg)]
-fn write_utf16be_string(text: &String) -> BinResult<()> {
-    // Avoids vector allocation by consuming the fast iter twice
-    let pos = writer.stream_position().unwrap_or(0);
-    let unit_count = u32::try_from(text.encode_utf16().count()).map_err(|e| custom_err(pos, e))?;
-
-    writer.write_type(&unit_count, endian)?;
-    for unit in text.encode_utf16() {
-        writer.write_type(&unit, endian)?;
-    }
-
-    Ok(())
-}
-
-fn decode_utf16be_bytes(bytes: &[u8], pos: u64) -> BinResult<String> {
-    if !bytes.len().is_multiple_of(2) {
-        return Err(assert_err(pos, "invalid odd-length UTF-16BE string"));
-    }
-
-    let units = bytes
-        .chunks_exact(2)
-        .map(|chunk| u16::from_be_bytes([chunk[0], chunk[1]]));
-
-    std::char::decode_utf16(units)
-        .collect::<Result<String, _>>()
-        .map_err(|_| assert_err(pos, "invalid UTF-16BE string"))
 }
 
 // --- Helpers --- //
@@ -228,8 +201,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn utf16_rejects_odd_byte_count() {
-        assert!(decode_utf16be_bytes(&[0], 0).is_err());
-    }
 }
+
+

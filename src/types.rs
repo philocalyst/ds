@@ -6,7 +6,7 @@ use std::{error::Error, fmt};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FourCC(
-    #[br(try_map = |bytes: [u8; 4]| FourCC::from_bytes(bytes).and_then(|_| Ok(bytes)))]
+    #[br(try_map = |bytes: [u8; 4]| FourCC::from_bytes(bytes).map(|_| bytes))]
     pub [u8; 4],
 );
 

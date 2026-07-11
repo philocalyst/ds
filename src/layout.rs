@@ -248,8 +248,8 @@ pub struct TocEntry {
     #[br(temp)]
     #[bw(try_calc = u8::try_from(name.len()))]
     name_len: u8,
-    #[br(parse_with = read_toc_name, args(name_len))]
-    #[bw(write_with = write_toc_name)]
+    #[br(count = name_len, map = |bytes: Vec<u8>| String::from_utf8_lossy(&bytes).into_owned())]
+    #[bw(map = |name: &String| name.as_bytes().to_vec())]
     pub name: String,
     pub block_id: BlockId,
 }
@@ -313,20 +313,6 @@ impl BTreeNodeHeader {
             record_count,
         }
     }
-}
-
-#[binrw::parser(reader, endian: _endian)]
-fn read_toc_name(len: u8) -> binrw::BinResult<String> {
-    let mut bytes = vec![0; len as usize];
-    reader.read_exact(&mut bytes)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-#[binrw::writer(writer, endian: _endian)]
-#[allow(clippy::ptr_arg)]
-fn write_toc_name(name: &String) -> binrw::BinResult<()> {
-    writer.write_all(name.as_bytes())?;
-    Ok(())
 }
 
 #[cfg(test)]
