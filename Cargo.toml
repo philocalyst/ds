@@ -2,6 +2,9 @@
 name = "ds_parser"
 version = "0.2.0"
 edition = "2024"
+description = "Parser and writer for Apple .DS_Store files"
+license = "BlueOak-1.0.0"
+repository = "https://github.com/philocalyst/ds"
 
 [dependencies]
 binrw = "0.15.1"
