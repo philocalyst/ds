@@ -58,3 +58,41 @@ impl BuddyOffset {
             .ok_or(DSError::IntegerOverflow { context })
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockSize(pub u32);
+
+impl BlockSize {
+    pub const MINIMUM_LOG2: u32 = 5;
+    pub const MAXIMUM_LOG2: u32 = 31;
+
+    pub const fn new_unchecked(bytes: u32) -> Self {
+        BlockSize(bytes)
+    }
+
+    pub fn new(bytes: u32) -> Result<Self, DSError> {
+        if bytes != 0 && bytes.is_power_of_two() {
+            Ok(BlockSize(bytes))
+        } else {
+            Err(DSError::InvalidBlockSize { size: bytes })
+        }
+    }
+
+    pub fn from_log2(log2: u32) -> Result<Self, DSError> {
+        1u32.checked_shl(log2)
+            .ok_or(DSError::InvalidBlockSize { size: 0 })
+            .and_then(BlockSize::new)
+    }
+
+    pub const fn bytes(self) -> u32 {
+        self.0
+    }
+
+    pub fn as_usize(self) -> usize {
+        self.0 as usize
+    }
+
+    pub fn log2(self) -> u32 {
+        self.0.trailing_zeros()
+    }
+}
