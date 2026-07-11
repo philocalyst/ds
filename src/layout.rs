@@ -96,3 +96,43 @@ impl BlockSize {
         self.0.trailing_zeros()
     }
 }
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EncodedAddress(pub u32);
+
+impl EncodedAddress {
+    pub const EMPTY: Self = EncodedAddress(0);
+
+    pub const fn new(raw: u32) -> Self {
+        EncodedAddress(raw)
+    }
+
+    pub fn pack(offset: BuddyOffset, size: BlockSize) -> Self {
+        EncodedAddress(offset.get() | size.log2())
+    }
+
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    pub fn buddy_offset(self) -> BuddyOffset {
+        BuddyOffset((self.0 >> BlockSize::MINIMUM_LOG2) << BlockSize::MINIMUM_LOG2)
+    }
+
+    pub fn block_size(self) -> Result<BlockSize, DSError> {
+        BlockSize::from_log2(self.0 & 0x1f)
+    }
+
+    pub fn file_range(self) -> Result<std::ops::Range<usize>, DSError> {
+        let start = self.buddy_offset().file_index()?;
+        let end =
+            start
+                .checked_add(self.block_size()?.as_usize())
+                .ok_or(DSError::IntegerOverflow {
+                    context: "encoded address range",
+                })?;
+        Ok(start..end)
+    }
+}
