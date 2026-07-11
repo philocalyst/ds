@@ -1,8 +1,5 @@
 use crate::{DSError, FourCC};
-use binrw::{
-    binrw,
-    io::{Read, Seek, Write},
-};
+use binrw::binrw;
 
 #[binrw]
 #[brw(big)]
@@ -145,9 +142,23 @@ impl EncodedAddress {
 #[derive(Debug, Clone, Copy)]
 pub struct DsStoreHeader {
     pub alignment: u32,
-    pub magic: FourCC,
+    #[br(magic = b"Bud1")]
+    #[bw(magic = b"Bud1")]
+    pub magic: (),
     pub allocator_offset: BuddyOffset,
     pub allocator_length: u32,
+    #[br(assert(
+        repeated_allocator_offset == allocator_offset,
+        "allocator offset mismatch: first {:08x} != second {:08x}",
+        allocator_offset.get(),
+        repeated_allocator_offset.get(),
+    ))]
+    #[bw(assert(
+        repeated_allocator_offset == allocator_offset,
+        "allocator offset mismatch: first {:08x} != second {:08x}",
+        allocator_offset.get(),
+        repeated_allocator_offset.get(),
+    ))]
     pub repeated_allocator_offset: BuddyOffset,
     pub padding: [u8; 16],
 }
@@ -161,7 +172,7 @@ impl DsStoreHeader {
     pub const fn new(allocator_offset: BuddyOffset, allocator_length: u32) -> Self {
         DsStoreHeader {
             alignment: Self::ALIGNMENT,
-            magic: Self::MAGIC,
+            magic: (),
             allocator_offset,
             allocator_length,
             repeated_allocator_offset: allocator_offset,
@@ -174,6 +185,7 @@ impl DsStoreHeader {
 #[brw(big)]
 #[derive(Debug, Clone)]
 pub struct AllocatorOffsetTable {
+    #[br(temp)]
     #[bw(try_calc = u32::try_from(addresses.len()))]
     address_count: u32,
     pub second_header_word: u32,
@@ -204,6 +216,7 @@ impl AllocatorOffsetTable {
 #[brw(big)]
 #[derive(Debug, Clone)]
 pub struct TableOfContents {
+    #[br(temp)]
     #[bw(try_calc = u32::try_from(entries.len()))]
     entry_count: u32,
     #[br(count = entry_count)]
@@ -232,6 +245,7 @@ impl TableOfContents {
 #[brw(big)]
 #[derive(Debug, Clone)]
 pub struct TocEntry {
+    #[br(temp)]
     #[bw(try_calc = u8::try_from(name.len()))]
     name_len: u8,
     #[br(parse_with = read_toc_name, args(name_len))]
@@ -244,6 +258,7 @@ pub struct TocEntry {
 #[brw(big)]
 #[derive(Debug, Clone)]
 pub struct FreeListBucket {
+    #[br(temp)]
     #[bw(try_calc = u32::try_from(offsets.len()))]
     offset_count: u32,
     #[br(count = offset_count)]
@@ -300,23 +315,16 @@ impl BTreeNodeHeader {
     }
 }
 
-fn read_toc_name<R: Read + Seek>(
-    reader: &mut R,
-    _endian: binrw::Endian,
-    (len,): (u8,),
-) -> binrw::BinResult<String> {
+#[binrw::parser(reader, endian: _endian)]
+fn read_toc_name(len: u8) -> binrw::BinResult<String> {
     let mut bytes = vec![0; len as usize];
     reader.read_exact(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+#[binrw::writer(writer, endian: _endian)]
 #[allow(clippy::ptr_arg)]
-fn write_toc_name<W: Write + Seek>(
-    name: &String,
-    writer: &mut W,
-    _endian: binrw::Endian,
-    (): (),
-) -> binrw::BinResult<()> {
+fn write_toc_name(name: &String) -> binrw::BinResult<()> {
     writer.write_all(name.as_bytes())?;
     Ok(())
 }
@@ -354,7 +362,6 @@ mod tests {
 
         bytes.set_position(0);
         let parsed: DsStoreHeader = bytes.read_be().unwrap();
-        assert_eq!(parsed.magic, DsStoreHeader::MAGIC);
         assert_eq!(parsed.alignment, DsStoreHeader::ALIGNMENT);
     }
 

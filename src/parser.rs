@@ -2,11 +2,11 @@ use crate::{
     codec::{read_record, span},
     error::{DSError, ValidationWarning},
     layout::{
-        AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, DsStoreHeader, EncodedAddress,
-        TableOfContents,
+        AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BuddyOffset, DsStoreHeader,
+        EncodedAddress, TableOfContents,
     },
 };
-use binrw::{BinReaderExt, io::Cursor};
+use binrw::{BinReaderExt, binrw, io::{Cursor, SeekFrom}};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -86,8 +86,6 @@ fn parse_header(context: &mut ParseContext<'_>) -> Result<DsStoreHeader, DSError
     let header: DsStoreHeader = cursor.read_be().map_err(DSError::from_binrw)?;
 
     validate_header_alignment(context, &header)?;
-    validate_header_magic(context, &header)?;
-    validate_header_allocator_offsets(context, &header)?;
 
     Ok(header)
 }
@@ -108,70 +106,37 @@ fn validate_header_alignment(
     Ok(())
 }
 
-fn validate_header_magic(
-    _context: &ParseContext<'_>,
-    header: &DsStoreHeader,
-) -> Result<(), DSError> {
-    if header.magic != DsStoreHeader::MAGIC {
-        return Err(DSError::BadMagic {
-            found: u32::from_be_bytes(header.magic.bytes()),
-            span: span(4, 4),
-        });
-    }
-    Ok(())
-}
-
-fn validate_header_allocator_offsets(
-    _context: &ParseContext<'_>,
-    header: &DsStoreHeader,
-) -> Result<(), DSError> {
-    if header.allocator_offset != header.repeated_allocator_offset {
-        return Err(DSError::AllocatorOffsetMismatch {
-            first: header.allocator_offset.get(),
-            second: header.repeated_allocator_offset.get(),
-            span_first: span(8, 4),
-            span_second: span(16, 4),
-        });
-    }
-    Ok(())
-}
-
 // --- Allocator Parsing --- //
+
+#[binrw]
+#[brw(big)]
+#[br(import(allocator_offset: BuddyOffset))]
+struct BookkeepingBlock {
+    #[br(seek_before(
+        SeekFrom::Start(allocator_offset.get() as u64 + BuddyOffset::FILE_CONTENT_OFFSET as u64)
+    ))]
+    pub offset_table: AllocatorOffsetTable,
+    pub table_of_contents: TableOfContents,
+}
 
 fn parse_allocator(
     context: &mut ParseContext<'_>,
     header: &DsStoreHeader,
 ) -> Result<Allocator, DSError> {
-    let base_offset = header.allocator_offset.file_index()?;
-
-    let offset_table = read_offset_table(context, base_offset)?;
-    let table_of_contents = read_table_of_contents(context, base_offset)?;
-
-    Ok(Allocator {
-        block_addresses: offset_table.addresses,
-        table_of_contents,
-    })
-}
-
-fn read_offset_table(
-    context: &mut ParseContext<'_>,
-    base_offset: usize,
-) -> Result<AllocatorOffsetTable, DSError> {
-    let cursor_position = u64::try_from(base_offset).map_err(|_| DSError::IntegerOverflow {
-        context: "allocator cursor position",
-    })?;
-
+    let allocator_offset = header.allocator_offset;
     let mut cursor = Cursor::new(context.file_buffer);
-    cursor.set_position(cursor_position);
+    let block: BookkeepingBlock = cursor
+        .read_be_args((allocator_offset,))
+        .map_err(DSError::from_binrw)?;
 
-    let offset_table: AllocatorOffsetTable = cursor.read_be().map_err(DSError::from_binrw)?;
-
-    if offset_table.second_header_word != 0 {
+    if block.offset_table.second_header_word != 0 {
+        let file_index =
+            BuddyOffset::FILE_CONTENT_OFFSET + allocator_offset.get() as usize;
         context.validation_warnings.push(ValidationWarning {
-            offset: base_offset as usize + 4,
+            offset: file_index + 4,
             message: format!(
                 "second allocator header int {:08x} not zero",
-                offset_table.second_header_word
+                block.offset_table.second_header_word
             ),
             suggestion: Some(
                 "Non-zero might indicate tool-generated or corrupted file.".to_string(),
@@ -179,35 +144,17 @@ fn read_offset_table(
         });
     }
 
-    Ok(offset_table)
-}
-
-fn read_table_of_contents(
-    context: &ParseContext<'_>,
-    base_offset: usize,
-) -> Result<BTreeMap<String, BlockId>, DSError> {
-    let table_offset = base_offset
-        .checked_add(AllocatorOffsetTable::TOC_OFFSET)
-        .ok_or(DSError::IntegerOverflow {
-            context: "allocator ToC offset",
-        })?;
-
-    let cursor_position = u64::try_from(table_offset).map_err(|_| DSError::IntegerOverflow {
-        context: "allocator ToC cursor position",
-    })?;
-
-    let mut cursor = Cursor::new(context.file_buffer);
-    cursor.set_position(cursor_position);
-
-    let table_of_contents: TableOfContents = cursor.read_be().map_err(DSError::from_binrw)?;
-
-    let directory_map = table_of_contents
+    let directory_map = block
+        .table_of_contents
         .entries
         .into_iter()
         .map(|entry| (entry.name, entry.block_id))
         .collect();
 
-    Ok(directory_map)
+    Ok(Allocator {
+        block_addresses: block.offset_table.addresses,
+        table_of_contents: directory_map,
+    })
 }
 
 fn extract_master_identifier(
@@ -353,7 +300,7 @@ mod tests {
         bytes[16..20].copy_from_slice(&999u32.to_be_bytes());
         assert!(matches!(
             parse_dsstore(&bytes),
-            Err(DSError::AllocatorOffsetMismatch { .. })
+            Err(DSError::Binrw { .. })
         ));
     }
 }

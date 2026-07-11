@@ -1,12 +1,14 @@
-use binrw::{
-    BinRead, BinResult, BinWrite, Endian,
-    io::{Read, Seek, Write},
-};
+use binrw::binrw;
 use std::{error::Error, fmt};
 
+#[binrw]
+#[brw(big)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct FourCC(pub [u8; 4]);
+pub struct FourCC(
+    #[br(try_map = |bytes: [u8; 4]| FourCC::from_bytes(bytes).and_then(|_| Ok(bytes)))]
+    pub [u8; 4],
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FourCcError {
@@ -52,38 +54,6 @@ impl TryFrom<[u8; 4]> for FourCC {
 
     fn try_from(value: [u8; 4]) -> Result<Self, Self::Error> {
         Self::from_bytes(value)
-    }
-}
-
-impl BinRead for FourCC {
-    type Args<'a> = ();
-
-    fn read_options<R: Read + Seek>(
-        reader: &mut R,
-        _endian: Endian,
-        (): Self::Args<'_>,
-    ) -> BinResult<Self> {
-        let pos = reader.stream_position()?;
-        let mut bytes = [0; 4];
-        reader.read_exact(&mut bytes)?;
-        FourCC::from_bytes(bytes).map_err(|err| binrw::Error::AssertFail {
-            pos,
-            message: format!("invalid FourCC bytes: {:?}", err.bytes),
-        })
-    }
-}
-
-impl BinWrite for FourCC {
-    type Args<'a> = ();
-
-    fn write_options<W: Write + Seek>(
-        &self,
-        writer: &mut W,
-        _endian: Endian,
-        (): Self::Args<'_>,
-    ) -> BinResult<()> {
-        writer.write_all(&self.0)?;
-        Ok(())
     }
 }
 

@@ -3,8 +3,8 @@ use crate::{
     types::{FieldKey, FourCC, Record, Value, ValueTag},
 };
 use binrw::{
-    BinReaderExt, BinResult, BinWrite, BinWriterExt, Endian, binrw,
-    io::{Cursor, Read, Seek, Write},
+    BinReaderExt, BinResult, BinWrite, BinWriterExt, PosValue, binrw,
+    io::{Cursor, Read, Seek},
 };
 use std::io::ErrorKind;
 
@@ -16,8 +16,8 @@ struct DiskRecord {
     #[bw(write_with = write_utf16be_string)]
     name: String,
 
-    #[br(parse_with = read_field_key)]
-    #[bw(write_with = write_field_key)]
+    #[br(map = FieldKey::from_fourcc)]
+    #[bw(map = |k: &FieldKey| k.fourcc())]
     field: FieldKey,
 
     #[br(parse_with = read_value)]
@@ -61,29 +61,12 @@ pub(crate) fn checked_u32_len(what: &'static str, len: usize) -> Result<u32, DSE
 
 // --- Custom Parsers & Writers --- //
 
-fn read_field_key<R: Read + Seek>(reader: &mut R, endian: Endian, (): ()) -> BinResult<FieldKey> {
-    let code: FourCC = reader.read_type(endian)?;
-    Ok(FieldKey::from_fourcc(code))
-}
+#[binrw::parser(reader, endian)]
+fn read_value() -> BinResult<Value> {
+    let tag: PosValue<FourCC> = reader.read_type(endian)?;
 
-fn write_field_key<W: Write + Seek>(
-    field: &FieldKey,
-    writer: &mut W,
-    endian: Endian,
-    (): (),
-) -> BinResult<()> {
-    writer.write_type(&field.fourcc(), endian)
-}
-
-fn read_value<R: Read + Seek>(reader: &mut R, endian: Endian, (): ()) -> BinResult<Value> {
-    let tag_pos = reader.stream_position()?;
-    let tag_code: FourCC = reader.read_type(endian)?;
-
-    let tag = ValueTag::from_fourcc(tag_code).ok_or_else(|| {
-        assert_err(
-            tag_pos,
-            &format!("unknown DS_Store data type tag: {tag_code}"),
-        )
+    let tag = ValueTag::from_fourcc(tag.val).ok_or_else(|| {
+        assert_err(tag.pos, &format!("unknown DS_Store data type tag: {}", tag.val))
     })?;
 
     match tag {
@@ -103,12 +86,8 @@ fn read_value<R: Read + Seek>(reader: &mut R, endian: Endian, (): ()) -> BinResu
     }
 }
 
-fn write_value<W: Write + Seek>(
-    value: &Value,
-    writer: &mut W,
-    endian: Endian,
-    (): (),
-) -> BinResult<()> {
+#[binrw::writer(writer, endian)]
+fn write_value(value: &Value) -> BinResult<()> {
     writer.write_type(&value.tag().fourcc(), endian)?;
 
     match value {
@@ -128,11 +107,8 @@ fn write_value<W: Write + Seek>(
     Ok(())
 }
 
-fn read_utf16be_string<R: Read + Seek>(
-    reader: &mut R,
-    endian: Endian,
-    (): (),
-) -> BinResult<String> {
+#[binrw::parser(reader, endian)]
+fn read_utf16be_string() -> BinResult<String> {
     let unit_count: u32 = reader.read_type(endian)?;
     let byte_count = (unit_count as usize).checked_mul(2).ok_or_else(|| {
         assert_err(
@@ -148,13 +124,9 @@ fn read_utf16be_string<R: Read + Seek>(
     decode_utf16be_bytes(&bytes, string_pos)
 }
 
+#[binrw::writer(writer, endian)]
 #[allow(clippy::ptr_arg)]
-fn write_utf16be_string<W: Write + Seek>(
-    text: &String,
-    writer: &mut W,
-    endian: Endian,
-    (): (),
-) -> BinResult<()> {
+fn write_utf16be_string(text: &String) -> BinResult<()> {
     // Avoids vector allocation by consuming the fast iter twice
     let pos = writer.stream_position().unwrap_or(0);
     let unit_count = u32::try_from(text.encode_utf16().count()).map_err(|e| custom_err(pos, e))?;
