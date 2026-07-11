@@ -270,7 +270,7 @@ pub struct BTreeMaster {
 impl BTreeMaster {
     pub const PAGE_SIZE: BlockSize = BlockSize::new_unchecked(0x1000);
     pub const BLOCK_SIZE: BlockSize = BlockSize::new_unchecked(32);
-    pub const DISK_LEN: usize = 20;
+    pub const DISK_LEN: u32 = 20;
 
     pub const fn single_leaf(root_id: BlockId, record_count: u32) -> Self {
         BTreeMaster {
