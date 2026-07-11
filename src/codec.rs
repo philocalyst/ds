@@ -150,14 +150,12 @@ impl DSError {
     pub(crate) fn from_binrw(error: binrw::Error) -> Self {
         match error {
             binrw::Error::Io(error) if error.kind() == ErrorKind::UnexpectedEof => DSError::Eof,
-            binrw::Error::Io(error) => DSError::Io {
-                context: error.to_string(),
-            },
-            binrw::Error::AssertFail { message, .. } => DSError::AssertFail { context: message },
+            binrw::Error::AssertFail { message, .. } => DSError::AssertFail { message },
             binrw::Error::BadMagic { .. } => DSError::BadMagic,
-            other => DSError::Io {
-                context: other.to_string(),
+            binrw::Error::Custom { err, .. } => DSError::AssertFail {
+                message: err.to_string(),
             },
+            _ => DSError::Eof,
         }
     }
 }

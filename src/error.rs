@@ -46,9 +46,6 @@ pub enum DSError {
     #[error("UTF-16BE decode error")]
     Utf16Decode,
 
-    #[error("I/O error: {context}")]
-    Io { context: String },
-
-    #[error("binary structure assertion failed: {context}")]
-    AssertFail { context: String },
+    #[error("binary structure assertion failed: {message}")]
+    AssertFail { message: String },
 }
