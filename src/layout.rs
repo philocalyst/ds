@@ -314,3 +314,51 @@ impl BTreeNodeHeader {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use binrw::{BinReaderExt, BinWriterExt, io::Cursor};
+
+    #[test]
+    fn encoded_addresses_round_trip_offset_and_size() {
+        let offset = BuddyOffset::new(4096);
+        let address = EncodedAddress::pack(offset, BTreeMaster::PAGE_SIZE);
+        assert_eq!(address.buddy_offset(), offset);
+        assert_eq!(
+            address.block_size().unwrap().bytes(),
+            BTreeMaster::PAGE_SIZE.bytes()
+        );
+    }
+
+    #[test]
+    fn block_size_requires_power_of_two() {
+        assert!(BlockSize::new(0).is_err());
+        assert!(BlockSize::new(33).is_err());
+        assert_eq!(BlockSize::new(32).unwrap().log2(), BlockSize::MINIMUM_LOG2);
+    }
+
+    #[test]
+    fn header_round_trips_with_embedded_format_words() {
+        let header = DsStoreHeader::new(BuddyOffset::new(32), 2048);
+        let mut bytes = Cursor::new(Vec::new());
+        bytes.write_be(&header).unwrap();
+        assert_eq!(bytes.get_ref().len(), DsStoreHeader::LEN);
+        assert_eq!(&bytes.get_ref()[4..8], b"Bud1");
+
+        bytes.set_position(0);
+        let parsed: DsStoreHeader = bytes.read_be().unwrap();
+        assert_eq!(parsed.alignment, DsStoreHeader::ALIGNMENT);
+    }
+
+    #[test]
+    fn allocator_offset_table_writes_to_toc_boundary() {
+        let table = AllocatorOffsetTable::new(vec![
+            EncodedAddress::pack(BuddyOffset::new(32), BlockSize::new_unchecked(2048)),
+            EncodedAddress::pack(BuddyOffset::new(2048), BlockSize::new_unchecked(32)),
+        ]);
+        let mut bytes = Cursor::new(Vec::new());
+        bytes.write_be(&table).unwrap();
+        assert_eq!(bytes.get_ref().len(), AllocatorOffsetTable::TOC_OFFSET);
+    }
+}
