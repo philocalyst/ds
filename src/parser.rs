@@ -2,8 +2,8 @@ use crate::{
     codec::{read_record, span},
     error::{DSError, ValidationWarning},
     layout::{
-        AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BuddyOffset, DsStoreHeader,
-        EncodedAddress, TableOfContents,
+        AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BuddyOffset, EncodedAddress,
+        Header, TableOfContents,
     },
 };
 use binrw::{
@@ -76,7 +76,7 @@ impl TryFrom<&[u8]> for DSStore {
     type Error = DSError;
 
     fn try_from(buf: &[u8]) -> Result<Self, Self::Error> {
-        parse_dsstore(buf)
+        parse(buf)
     }
 }
 
@@ -85,8 +85,8 @@ impl TryFrom<&[u8]> for DSStore {
 /// Returns the extracted records plus any non-fatal validation warnings.
 /// The file is expected to be a valid Apple `.DS_Store` binary (little-endian
 /// buddy allocator with a B-tree of records).
-pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
-    if input_buffer.len() < DsStoreHeader::LEN {
+pub fn parse(input_buffer: &[u8]) -> Result<DSStore, DSError> {
+    if input_buffer.len() < Header::LEN {
         return Err(DSError::TooShort);
     }
 
@@ -112,9 +112,9 @@ pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
 
 // --- Header Parsing & Validation --- //
 
-fn parse_header(context: &mut ParseContext<'_>) -> Result<DsStoreHeader, DSError> {
+fn parse_header(context: &mut ParseContext<'_>) -> Result<Header, DSError> {
     let mut cursor = Cursor::new(context.file_buffer);
-    let header: DsStoreHeader = cursor.read_be()?;
+    let header: Header = cursor.read_be()?;
 
     if header.repeated_allocator_offset != header.allocator_offset {
         return Err(DSError::AllocatorOffsetMismatch {
@@ -130,9 +130,9 @@ fn parse_header(context: &mut ParseContext<'_>) -> Result<DsStoreHeader, DSError
 
 fn validate_header_alignment(
     context: &mut ParseContext<'_>,
-    header: &DsStoreHeader,
+    header: &Header,
 ) -> Result<(), DSError> {
-    if header.alignment == DsStoreHeader::ALIGNMENT {
+    if header.alignment == Header::ALIGNMENT {
         return Ok(());
     }
 
@@ -157,10 +157,7 @@ struct BookkeepingBlock {
     pub table_of_contents: TableOfContents,
 }
 
-fn parse_allocator(
-    context: &mut ParseContext<'_>,
-    header: &DsStoreHeader,
-) -> Result<Allocator, DSError> {
+fn parse_allocator(context: &mut ParseContext<'_>, header: &Header) -> Result<Allocator, DSError> {
     let allocator_offset = header.allocator_offset;
     let mut cursor = Cursor::new(context.file_buffer);
     let block: BookkeepingBlock = cursor.read_be_args((allocator_offset,))?;
@@ -195,7 +192,7 @@ fn parse_allocator(
 fn extract_master_identifier(
     _context: &ParseContext<'_>,
     allocator: &Allocator,
-    header: &DsStoreHeader,
+    header: &Header,
 ) -> Result<BlockId, DSError> {
     allocator
         .table_of_contents
@@ -302,7 +299,7 @@ fn parse_btree_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldKey, Record, write_dsstore};
+    use crate::{FieldKey, Record, write};
 
     fn records() -> Vec<Record> {
         vec![Record::new(".", FieldKey::vSrn, 1u32)]
@@ -310,27 +307,27 @@ mod tests {
 
     #[test]
     fn bad_alignment_is_reported_as_warning() {
-        let mut bytes = write_dsstore(&records()).unwrap();
+        let mut bytes = write(&records()).unwrap();
         bytes[0..4].copy_from_slice(&2u32.to_be_bytes());
 
-        let store = parse_dsstore(&bytes).unwrap();
+        let store = parse(&bytes).unwrap();
         assert_eq!(store.warnings.len(), 1);
     }
 
     #[test]
     fn rejects_too_short_input() {
         assert!(matches!(
-            parse_dsstore(&[0; DsStoreHeader::LEN - 1]),
+            parse(&[0; Header::LEN - 1]),
             Err(DSError::TooShort)
         ));
     }
 
     #[test]
     fn rejects_allocator_offset_mismatch() {
-        let mut bytes = write_dsstore(&records()).unwrap();
+        let mut bytes = write(&records()).unwrap();
         bytes[16..20].copy_from_slice(&999u32.to_be_bytes());
         assert!(matches!(
-            parse_dsstore(&bytes),
+            parse(&bytes),
             Err(DSError::AllocatorOffsetMismatch { .. })
         ));
     }

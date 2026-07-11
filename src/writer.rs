@@ -10,7 +10,7 @@ use crate::{
     codec::{write_bin_to_vec, write_record},
     layout::{
         AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BlockSize, BuddyOffset,
-        DsStoreHeader, EncodedAddress, FreeListBucket, TableOfContents,
+        EncodedAddress, FreeListBucket, Header, TableOfContents,
     },
 };
 
@@ -18,7 +18,7 @@ use crate::{
 ///
 /// Records are sorted into the order the B-tree requires (case-insensitive
 /// filename, then structure id), so callers may pass them in any order.
-pub fn write_dsstore(records: &[Record]) -> Result<Vec<u8>, DSError> {
+pub fn write(records: &[Record]) -> Result<Vec<u8>, DSError> {
     let (leaf_node_buffer, record_count) = create_btree_leaf_node(records)?;
 
     let mut allocator = BuddyAllocator::new();
@@ -112,7 +112,7 @@ fn assemble_final_file(
 
     let mut file_buffer = vec![0u8; total_file_length];
 
-    let file_header = write_bin_to_vec(&DsStoreHeader::new(
+    let file_header = write_bin_to_vec(&Header::new(
         bookkeeping_offset,
         AllocatorOffsetTable::BLOCK_SIZE.bytes(),
     ))?;
@@ -219,7 +219,7 @@ impl BuddyAllocator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FieldKey, FourCC, Value, parser::parse_dsstore};
+    use crate::{FieldKey, FourCC, Value, parser::parse};
 
     fn sample_records() -> Vec<Record> {
         vec![
@@ -232,8 +232,8 @@ mod tests {
 
     #[test]
     fn round_trips_through_parser() {
-        let written = write_dsstore(&sample_records()).unwrap();
-        let parsed = parse_dsstore(&written).unwrap();
+        let written = write(&sample_records()).unwrap();
+        let parsed = parse(&written).unwrap();
         assert!(parsed.warnings.is_empty(), "{:?}", parsed.warnings);
         assert_eq!(parsed.records.len(), 4);
         let names: Vec<&str> = parsed.records.iter().map(|r| r.name.as_str()).collect();
@@ -246,7 +246,7 @@ mod tests {
     fn rejects_records_beyond_one_page() {
         let oversized = vec![Record::new("huge", FieldKey::icvp, vec![0u8; 5000])];
         assert!(matches!(
-            write_dsstore(&oversized),
+            write(&oversized),
             Err(DSError::RecordsTooLarge { .. })
         ));
     }
@@ -261,7 +261,7 @@ mod tests {
             Record::new("e", FieldKey::vstl, FourCC::from(*b"icnv")),
             Record::new("f", FieldKey::extn, Value::Shor(7)),
         ];
-        let parsed = parse_dsstore(&write_dsstore(&records).unwrap()).unwrap();
+        let parsed = parse(&write(&records).unwrap()).unwrap();
         assert!(parsed.warnings.is_empty());
         for original in &records {
             let found = parsed
@@ -275,9 +275,9 @@ mod tests {
 
     #[test]
     fn writes_expected_header_shape() {
-        let written = write_dsstore(&sample_records()).unwrap();
-        assert_eq!(&written[0..4], &DsStoreHeader::ALIGNMENT.to_be_bytes());
-        assert_eq!(&written[4..8], DsStoreHeader::MAGIC.bytes().as_slice());
-        assert_eq!(&written[20..36], &DsStoreHeader::PADDING);
+        let written = write(&sample_records()).unwrap();
+        assert_eq!(&written[0..4], &Header::ALIGNMENT.to_be_bytes());
+        assert_eq!(&written[4..8], Header::MAGIC.bytes().as_slice());
+        assert_eq!(&written[20..36], &Header::PADDING);
     }
 }

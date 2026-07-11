@@ -191,7 +191,7 @@ impl From<(BuddyOffset, BlockSize)> for EncodedAddress {
 #[binrw]
 #[brw(big)]
 #[derive(Debug, Clone, Copy)]
-pub struct DsStoreHeader {
+pub struct Header {
     pub alignment: u32,
     #[br(magic = b"Bud1")]
     #[bw(magic = b"Bud1")]
@@ -202,7 +202,7 @@ pub struct DsStoreHeader {
     pub padding: [u8; 16],
 }
 
-impl DsStoreHeader {
+impl Header {
     /// Total header length in bytes.
     pub const LEN: usize = 36;
 
@@ -217,7 +217,7 @@ impl DsStoreHeader {
 
     /// Create a new file header for a buddy allocator at `allocator_offset`.
     pub const fn new(allocator_offset: BuddyOffset, allocator_length: u32) -> Self {
-        DsStoreHeader {
+        Header {
             alignment: Self::ALIGNMENT,
             magic: (),
             allocator_offset,
@@ -412,15 +412,15 @@ mod tests {
 
     #[test]
     fn header_round_trips_with_embedded_format_words() {
-        let header = DsStoreHeader::new(BuddyOffset::new(32), 2048);
+        let header = Header::new(BuddyOffset::new(32), 2048);
         let mut bytes = Cursor::new(Vec::new());
         bytes.write_be(&header).unwrap();
-        assert_eq!(bytes.get_ref().len(), DsStoreHeader::LEN);
+        assert_eq!(bytes.get_ref().len(), Header::LEN);
         assert_eq!(&bytes.get_ref()[4..8], b"Bud1");
 
         bytes.set_position(0);
-        let parsed: DsStoreHeader = bytes.read_be().unwrap();
-        assert_eq!(parsed.alignment, DsStoreHeader::ALIGNMENT);
+        let parsed: Header = bytes.read_be().unwrap();
+        assert_eq!(parsed.alignment, Header::ALIGNMENT);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "ds_parser"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Parser and writer for Apple .DS_Store files"
 license = "BlueOak-1.0.0"
