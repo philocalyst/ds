@@ -37,6 +37,18 @@ pub enum DSError {
     #[error("buddy allocator exhausted while searching for bucket {requested_bucket}")]
     AllocatorExhausted { requested_bucket: u32 },
 
-    #[error("binary format error: {context}")]
-    Binrw { context: String },
+    #[error("bad magic bytes in header")]
+    BadMagic,
+
+    #[error("invalid data type tag: {tag}")]
+    UnknownDataType { tag: String },
+
+    #[error("UTF-16BE decode error")]
+    Utf16Decode,
+
+    #[error("I/O error: {context}")]
+    Io { context: String },
+
+    #[error("binary structure assertion failed: {context}")]
+    AssertFail { context: String },
 }
