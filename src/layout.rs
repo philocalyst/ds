@@ -180,3 +180,34 @@ impl DsStoreHeader {
         }
     }
 }
+
+#[binrw]
+#[brw(big)]
+#[derive(Debug, Clone)]
+pub struct AllocatorOffsetTable {
+    #[br(temp)]
+    #[bw(try_calc = u32::try_from(addresses.len()))]
+    address_count: u32,
+    pub second_header_word: u32,
+    #[br(count = address_count)]
+    pub addresses: Vec<EncodedAddress>,
+    #[br(count = Self::ENTRY_CAPACITY.saturating_sub(address_count as usize))]
+    #[bw(calc = vec![
+        EncodedAddress::EMPTY;
+        Self::ENTRY_CAPACITY.saturating_sub(addresses.len())
+    ])]
+    _padding: Vec<EncodedAddress>,
+}
+
+impl AllocatorOffsetTable {
+    pub const ENTRY_CAPACITY: usize = 256;
+    pub const TOC_OFFSET: usize = 0x408;
+    pub const BLOCK_SIZE: BlockSize = BlockSize::new_unchecked(2048);
+
+    pub fn new(addresses: Vec<EncodedAddress>) -> Self {
+        AllocatorOffsetTable {
+            second_header_word: 0,
+            addresses,
+        }
+    }
+}
