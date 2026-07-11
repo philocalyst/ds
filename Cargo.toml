@@ -1,16 +1,9 @@
 [package]
-name = "ds"
-version = "0.1.0"
+name = "ds_parser"
+version = "0.2.0"
 edition = "2024"
-
-[workspace]
 
 [dependencies]
 binrw = "0.15.1"
-clap = { version = "4.5.44", features = ["derive"] }
 thiserror = "2.0.14"
-serde = { version = "1.0", features = ["derive"], optional = true }
 
-[features]
-default = []
-serde = ["dep:serde"]
