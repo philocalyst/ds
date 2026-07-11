@@ -6,7 +6,6 @@ use binrw::{
     BinReaderExt, BinResult, BinWrite, BinWriterExt, Endian, binrw,
     io::{Cursor, Read, Seek, Write},
 };
-use miette::SourceSpan;
 use std::io::ErrorKind;
 
 #[binrw]
@@ -184,8 +183,8 @@ fn decode_utf16be_bytes(bytes: &[u8], pos: u64) -> BinResult<String> {
 
 // --- Helpers --- //
 
-pub(crate) fn span(offset: usize, len: usize) -> SourceSpan {
-    (offset..offset.saturating_add(len)).into()
+pub(crate) fn span(offset: usize, len: usize) -> crate::error::Span {
+    (offset, len)
 }
 
 #[inline(always)]

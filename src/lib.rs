@@ -10,6 +10,6 @@ pub use layout::{
     AllocatorOffsetTable, BTreeMaster, BTreeNodeHeader, BlockId, BlockSize, BuddyOffset,
     DsStoreHeader, EncodedAddress, FreeListBucket, TableOfContents, TocEntry,
 };
-pub use parser::{DSStore, parse_dsstore, parse_dsstore_with_strict};
+pub use parser::{DSStore, parse_dsstore};
 pub use types::{FieldKey, FourCC, Record, Value, ValueTag};
 pub use writer::write_dsstore;

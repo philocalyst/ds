@@ -7,7 +7,6 @@ use crate::{
     },
 };
 use binrw::{BinReaderExt, io::Cursor};
-use miette::NamedSource;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -31,35 +30,20 @@ impl Allocator {
 #[derive(Debug, Clone)]
 struct ParseContext<'a> {
     file_buffer: &'a [u8],
-    source_context: NamedSource<String>,
     validation_warnings: Vec<ValidationWarning>,
-    is_strict_mode: bool,
 }
 
 impl<'a> ParseContext<'a> {
-    fn new(file_buffer: &'a [u8], is_strict_mode: bool) -> Self {
+    fn new(file_buffer: &'a [u8]) -> Self {
         Self {
             file_buffer,
-            source_context: NamedSource::new(
-                "DS_Store",
-                String::from_utf8_lossy(file_buffer).into_owned(),
-            ),
             validation_warnings: Vec::new(),
-            is_strict_mode,
         }
     }
 
-    /// Centralizes strict-mode error reporting vs relaxed-mode warning accumulation.
-    fn report_warning_or_fail(
-        &mut self,
-        error: DSError,
-        warning: ValidationWarning,
-    ) -> Result<(), DSError> {
-        if self.is_strict_mode {
-            return Err(error);
-        }
+    /// Records a validation issue as a warning instead of failing the parse.
+    fn report_warning(&mut self, warning: ValidationWarning) {
         self.validation_warnings.push(warning);
-        Ok(())
     }
 }
 
@@ -71,18 +55,11 @@ pub struct DSStore {
 }
 
 pub fn parse_dsstore(input_buffer: &[u8]) -> Result<DSStore, DSError> {
-    parse_dsstore_with_strict(input_buffer, false)
-}
-
-pub fn parse_dsstore_with_strict(
-    input_buffer: &[u8],
-    is_strict_mode: bool,
-) -> Result<DSStore, DSError> {
     if input_buffer.len() < DsStoreHeader::LEN {
         return Err(DSError::TooShort);
     }
 
-    let mut context = ParseContext::new(input_buffer, is_strict_mode);
+    let mut context = ParseContext::new(input_buffer);
 
     let header = parse_header(&mut context)?;
     let allocator = parse_allocator(&mut context, &header)?;
@@ -123,28 +100,21 @@ fn validate_header_alignment(
         return Ok(());
     }
 
-    let error = DSError::BadAlignment {
-        found: header.alignment,
-        src: context.source_context.clone(),
-        span: span(0, 4),
-    };
-    let warning = ValidationWarning {
+    context.report_warning(ValidationWarning {
         offset: 0,
         message: format!("alignment int {:08x} unexpected", header.alignment),
         suggestion: Some("File may not be a DS_Store, or created by old tool.".to_string()),
-    };
-
-    context.report_warning_or_fail(error, warning)
+    });
+    Ok(())
 }
 
 fn validate_header_magic(
-    context: &ParseContext<'_>,
+    _context: &ParseContext<'_>,
     header: &DsStoreHeader,
 ) -> Result<(), DSError> {
     if header.magic != DsStoreHeader::MAGIC {
         return Err(DSError::BadMagic {
             found: u32::from_be_bytes(header.magic.bytes()),
-            src: context.source_context.clone(),
             span: span(4, 4),
         });
     }
@@ -152,14 +122,13 @@ fn validate_header_magic(
 }
 
 fn validate_header_allocator_offsets(
-    context: &ParseContext<'_>,
+    _context: &ParseContext<'_>,
     header: &DsStoreHeader,
 ) -> Result<(), DSError> {
     if header.allocator_offset != header.repeated_allocator_offset {
         return Err(DSError::AllocatorOffsetMismatch {
             first: header.allocator_offset.get(),
             second: header.repeated_allocator_offset.get(),
-            src: context.source_context.clone(),
             span_first: span(8, 4),
             span_second: span(16, 4),
         });
@@ -186,7 +155,7 @@ fn parse_allocator(
 
 fn read_offset_table(
     context: &mut ParseContext<'_>,
-    base_offset: u32,
+    base_offset: usize,
 ) -> Result<AllocatorOffsetTable, DSError> {
     let cursor_position = u64::try_from(base_offset).map_err(|_| DSError::IntegerOverflow {
         context: "allocator cursor position",
@@ -199,7 +168,7 @@ fn read_offset_table(
 
     if offset_table.second_header_word != 0 {
         context.validation_warnings.push(ValidationWarning {
-            offset: base_offset + 4,
+            offset: base_offset as usize + 4,
             message: format!(
                 "second allocator header int {:08x} not zero",
                 offset_table.second_header_word
@@ -215,7 +184,7 @@ fn read_offset_table(
 
 fn read_table_of_contents(
     context: &ParseContext<'_>,
-    base_offset: u32,
+    base_offset: usize,
 ) -> Result<BTreeMap<String, BlockId>, DSError> {
     let table_offset = base_offset
         .checked_add(AllocatorOffsetTable::TOC_OFFSET)
@@ -242,7 +211,7 @@ fn read_table_of_contents(
 }
 
 fn extract_master_identifier(
-    context: &ParseContext<'_>,
+    _context: &ParseContext<'_>,
     allocator: &Allocator,
     header: &DsStoreHeader,
 ) -> Result<BlockId, DSError> {
@@ -255,7 +224,6 @@ fn extract_master_identifier(
                 + AllocatorOffsetTable::TOC_OFFSET;
 
             DSError::TocMissingDsdb {
-                src: context.source_context.clone(),
                 span: span(start_position, 4),
             }
         })
@@ -290,30 +258,23 @@ fn parse_btree_master(
 fn validate_btree_page_size(
     context: &mut ParseContext<'_>,
     master_node: &BTreeMaster,
-    range_start: u32,
+    range_start: usize,
 ) -> Result<(), DSError> {
     if master_node.page_size == BTreeMaster::PAGE_SIZE.bytes() {
         return Ok(());
     }
 
-    let page_size_offset = range_start + BTreeMaster::DISK_LEN - 4;
+    let page_size_offset = range_start + BTreeMaster::DISK_LEN as usize - 4;
 
-    let error = DSError::UnexpectedPageSize {
-        found: master_node.page_size,
-        src: context.source_context.clone(),
-        span: span(page_size_offset, 4),
-    };
-
-    let warning = ValidationWarning {
+    context.report_warning(ValidationWarning {
         offset: page_size_offset,
         message: format!(
             "unexpected B-tree master page size {:#x}",
             master_node.page_size
         ),
         suggestion: Some("Non-standard page size; tool-generated?".into()),
-    };
-
-    context.report_warning_or_fail(error, warning)
+    });
+    Ok(())
 }
 
 fn parse_btree_node(
@@ -370,16 +331,12 @@ mod tests {
     }
 
     #[test]
-    fn strict_mode_promotes_bad_alignment_warning() {
+    fn bad_alignment_is_reported_as_warning() {
         let mut bytes = write_dsstore(&records()).unwrap();
         bytes[0..4].copy_from_slice(&2u32.to_be_bytes());
 
-        let loose = parse_dsstore_with_strict(&bytes, false).unwrap();
-        assert_eq!(loose.warnings.len(), 1);
-        assert!(matches!(
-            parse_dsstore_with_strict(&bytes, true),
-            Err(DSError::BadAlignment { .. })
-        ));
+        let store = parse_dsstore(&bytes).unwrap();
+        assert_eq!(store.warnings.len(), 1);
     }
 
     #[test]
