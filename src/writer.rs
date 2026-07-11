@@ -60,8 +60,11 @@ fn create_btree_leaf_node(records: &[Record]) -> Result<(Vec<u8>, u32), DSError>
     sorted_records
         .sort_by_cached_key(|record| (record.name.to_lowercase(), record.field.fourcc().bytes()));
 
-    let record_count = u32::try_from(sorted_records.len())
-        .map_err(|e| DSError::RecordCountTooLarge { count: sorted_records.len(), source: e })?;
+    let record_count =
+        u32::try_from(sorted_records.len()).map_err(|e| DSError::RecordCountTooLarge {
+            count: sorted_records.len(),
+            source: e,
+        })?;
     let mut leaf_node_buffer = write_bin_to_vec(&BTreeNodeHeader::leaf(record_count))?;
 
     for record in sorted_records {
@@ -130,10 +133,9 @@ fn write_block_to_file(
     content: &[u8],
 ) -> Result<(), DSError> {
     let start_position = offset.file_index()?;
-    let end_position =
-        start_position
-            .checked_add(content.len())
-            .ok_or(DSError::BlockPlacementOverflow)?;
+    let end_position = start_position
+        .checked_add(content.len())
+        .ok_or(DSError::BlockPlacementOverflow)?;
 
     let target_slice = file_buffer
         .get_mut(start_position..end_position)
@@ -260,11 +262,19 @@ mod tests {
     #[test]
     fn round_trips_every_value_type() {
         let records = vec![
-            record("a", FieldKey::Unknown(FourCC::from_array(*b"test")), Value::Bool(true)),
+            record(
+                "a",
+                FieldKey::Unknown(FourCC::from_array(*b"test")),
+                Value::Bool(true),
+            ),
             record("b", FieldKey::cmmt, Value::Ustr("héllo".into())),
             record("c", FieldKey::modD, Value::Dutc(123_456_789)),
             record("d", FieldKey::phyS, Value::Comp(42)),
-            record("e", FieldKey::vstl, Value::Type(FourCC::from_array(*b"icnv"))),
+            record(
+                "e",
+                FieldKey::vstl,
+                Value::Type(FourCC::from_array(*b"icnv")),
+            ),
             record("f", FieldKey::extn, Value::Shor(7)),
         ];
         let parsed = parse_dsstore(&write_dsstore(&records).unwrap()).unwrap();

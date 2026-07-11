@@ -151,16 +151,18 @@ fourcc_enum!(pub enum FieldKey with_unknown {
     vstl = b"vstl",
 });
 
-fourcc_enum!(pub enum ValueTag {
-    Bool = b"bool",
-    Shor = b"shor",
-    Long = b"long",
-    Comp = b"comp",
-    Dutc = b"dutc",
-    Type = b"type",
-    Blob = b"blob",
-    Ustr = b"ustr",
-});
+fourcc_enum!(
+    pub enum ValueTag {
+        Bool = b"bool",
+        Shor = b"shor",
+        Long = b"long",
+        Comp = b"comp",
+        Dutc = b"dutc",
+        Type = b"type",
+        Blob = b"blob",
+        Ustr = b"ustr",
+    }
+);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

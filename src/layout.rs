@@ -118,10 +118,9 @@ impl EncodedAddress {
 
     pub fn file_range(self) -> Result<std::ops::Range<usize>, DSError> {
         let start = self.buddy_offset().file_index()?;
-        let end =
-            start
-                .checked_add(self.block_size()?.as_usize())
-                .ok_or(DSError::EncodedAddressRangeOverflow)?;
+        let end = start
+            .checked_add(self.block_size()?.as_usize())
+            .ok_or(DSError::EncodedAddressRangeOverflow)?;
         Ok(start..end)
     }
 }

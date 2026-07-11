@@ -6,7 +6,10 @@ use crate::{
         EncodedAddress, TableOfContents,
     },
 };
-use binrw::{BinReaderExt, binrw, io::{Cursor, SeekFrom}};
+use binrw::{
+    BinReaderExt, binrw,
+    io::{Cursor, SeekFrom},
+};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone)]
@@ -132,12 +135,10 @@ fn parse_allocator(
 ) -> Result<Allocator, DSError> {
     let allocator_offset = header.allocator_offset;
     let mut cursor = Cursor::new(context.file_buffer);
-    let block: BookkeepingBlock = cursor
-        .read_be_args((allocator_offset,))?;
+    let block: BookkeepingBlock = cursor.read_be_args((allocator_offset,))?;
 
     if block.offset_table.second_header_word != 0 {
-        let file_index =
-            BuddyOffset::FILE_CONTENT_OFFSET + allocator_offset.get() as usize;
+        let file_index = BuddyOffset::FILE_CONTENT_OFFSET + allocator_offset.get() as usize;
         context.validation_warnings.push(ValidationWarning {
             offset: file_index + 4,
             message: format!(

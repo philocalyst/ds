@@ -1,5 +1,8 @@
 use clap::Parser;
-use ds::{parse_dsstore, types::{FieldKey, Record, Value}};
+use ds::{
+    parse_dsstore,
+    types::{FieldKey, Record, Value},
+};
 use std::fs;
 
 #[derive(Parser, Debug)]

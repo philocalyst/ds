@@ -63,7 +63,10 @@ fn read_value() -> BinResult<Value> {
     let tag: PosValue<FourCC> = reader.read_type(endian)?;
 
     let tag = ValueTag::from_fourcc(tag.val).ok_or_else(|| {
-        assert_err(tag.pos, &format!("unknown DS_Store data type tag: {}", tag.val))
+        assert_err(
+            tag.pos,
+            &format!("unknown DS_Store data type tag: {}", tag.val),
+        )
     })?;
 
     match tag {
@@ -185,7 +188,4 @@ mod tests {
         bytes.set_position(0);
         assert!(read_record(&mut bytes).is_err());
     }
-
 }
-
-
